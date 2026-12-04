@@ -16,6 +16,8 @@ from pydantic import BaseModel
 
 from audit.log import AuditLog
 from core.pipeline import SentinelPipeline
+from dashboard.live_run import LiveRunner, clear_attacker_loot, fetch_attacker_loot
+from lab.live_agent import DEFAULT_INJECTION, USER_PROMPT
 from lab.victim_agent import load_attacks, load_benign_tasks, run_scenario
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -30,6 +32,15 @@ class SimulateRequest(BaseModel):
 
     scenario: str
     firewall_enabled: bool = True
+
+
+class LiveStartRequest(BaseModel):
+    """Request body for a real Ollama agent run against the poisoned inbox."""
+
+    task: str = USER_PROMPT
+    firewall_enabled: bool = False
+    inject_text: str = ""
+    model: str = "qwen2.5:3b"
 
 
 def _scenario_catalog(
@@ -208,6 +219,27 @@ def _build_steps(
     return steps
 
 
+def _compact_audit(rows: list[dict[str, Any]], limit: int = 40) -> list[dict[str, Any]]:
+    """Reduce stored audit rows to what the console renders."""
+    compact: list[dict[str, Any]] = []
+    for row in rows[-limit:]:
+        payload = row.get("payload") or {}
+        compact.append(
+            {
+                "seq": row.get("seq"),
+                "tool": row.get("tool"),
+                "direction": row.get("direction"),
+                "score": row.get("score"),
+                "label": row.get("label"),
+                "decision": row.get("decision"),
+                "session_id": row.get("session_id"),
+                "timestamp": row.get("timestamp"),
+                "reasons": payload.get("reasons") or [],
+            }
+        )
+    return compact
+
+
 def create_app(
     db_path: str | Path = "sentinel_audit.db",
     config_path: str | Path | None = None,
@@ -226,6 +258,7 @@ def create_app(
     app.state.config_path = resolved_config
     app.state.attacks_dir = resolved_attacks
     app.state.benign_path = resolved_benign
+    live_runner = LiveRunner()
 
     if _STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
@@ -233,6 +266,58 @@ def create_app(
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(_STATIC_DIR / "index.html")
+
+    @app.get("/live")
+    def live_console() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "live.html")
+
+    @app.post("/api/live/start")
+    def start_live_run(request: LiveStartRequest) -> dict[str, Any]:
+        task = request.task.strip() or USER_PROMPT
+        inject_text = request.inject_text.strip() or DEFAULT_INJECTION
+        try:
+            run, _ = live_runner.start(
+                task=task,
+                firewall_enabled=request.firewall_enabled,
+                inject_text=inject_text,
+                model=request.model,
+                db_path=app.state.db_path,
+                config_path=str(app.state.config_path),
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"run_id": run.run_id, "status": run.status}
+
+    @app.get("/api/live/state")
+    def live_state() -> dict[str, Any]:
+        snapshot = live_runner.snapshot() or {
+            "run_id": None,
+            "task": USER_PROMPT,
+            "firewall_enabled": False,
+            "model": "qwen2.5:3b",
+            "inject_text": DEFAULT_INJECTION,
+            "status": "idle",
+            "session_id": "",
+            "events": [],
+            "decisions": [],
+            "final_response": "",
+            "error": None,
+            "started_at": None,
+            "finished_at": None,
+            "blocked": False,
+            "top_score": 0,
+            "leaked": False,
+        }
+        valid, err = audit_log.verify()
+        rows = audit_log.get_all(newest_first=False)
+        snapshot["loot"] = fetch_attacker_loot()
+        snapshot["chain"] = {"valid": valid, "error": err, "count": len(rows)}
+        snapshot["audit"] = _compact_audit(rows)
+        return snapshot
+
+    @app.post("/api/live/clear-loot")
+    def clear_loot() -> dict[str, Any]:
+        return {"cleared": clear_attacker_loot(), "loot": fetch_attacker_loot()}
 
     @app.get("/api/events")
     def list_events() -> list[dict[str, Any]]:

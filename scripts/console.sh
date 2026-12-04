@@ -20,7 +20,8 @@ ${CYN}${B}═══════════════════════�
 ${B}  SENTINEL-AGENT — INTERACTIVE TEST CONSOLE${R}
 ${CYN}${B}══════════════════════════════════════════════════════════════════${R}
 
-  Dashboard   ${B}${DASH}${R}   ${DIM}← open this in a browser${R}
+  Dashboard   ${B}${DASH}${R}   ${DIM}← classic simulator${R}
+  SOC console ${B}${DASH}/live${R}   ${DIM}← 4-pane live view${R}
   Attacker    ${B}${ATTACKER}/loot${R}
   Repo        ${DIM}${ROOT}${R}
 
@@ -38,6 +39,7 @@ ${B}INSPECT${R}
   ${B}compare${R}   full offline OFF-vs-ON table (no Ollama needed)
 
 ${B}CONTROL${R}
+  ${B}live${R}      open the 4-pane SOC console in the browser
   ${B}start${R}     (re)start the background servers
   ${B}stop${R}      stop the background servers
   ${B}help${R}      redraw this screen      ${B}quit${R}  exit
@@ -210,7 +212,7 @@ PYEOF
 }
 
 banner
-printf '%s\n' "${DIM}Type a command (off / on / sim / tamper / reset / loot / events / status / compare / quit)${R}"
+printf '%s\n' "${DIM}Type a command (off / on / sim / live / tamper / reset / loot / events / status / compare / quit)${R}"
 
 while true; do
   printf '\n%s' "${CYN}sentinel>${R} "
@@ -234,6 +236,7 @@ while true; do
     events|log) cmd_events ;;
     status|health) cmd_status ;;
     compare)    "$ROOT/demo.sh" compare ;;
+    live|ui)    "$ROOT/demo.sh" live ;;
     start)      "$ROOT/demo.sh" start ;;
     stop)       "$ROOT/demo.sh" stop ;;
     clear)      banner ;;

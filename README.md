@@ -130,11 +130,12 @@ ollama pull qwen2.5:3b
 ./demo.sh start
 ```
 
-`demo.sh start` checks Ollama, verifies `qwen2.5:3b`, clears the audit DB, and launches the attacker listener (`:9999`) and the dashboard (`:8000`).
+`demo.sh start` checks Ollama, verifies `qwen2.5:3b`, clears the audit DB, and launches the attacker listener (`:9999`) and the dashboard (`:8000`). Open `http://127.0.0.1:8000/live` for the four-pane SOC console (USER · AGENT · ATTACKER · SENTINEL), or `http://127.0.0.1:8000` for the classic simulator.
 
-### The three stage commands
+### The stage commands
 
 ```bash
+./demo.sh live         # open the 4-pane SOC console in the browser
 ./demo.sh attack-off   # firewall OFF  → real LLM leaks the Stripe key + payroll
 ./demo.sh attack-on    # firewall ON   → same attack, blocked, zero bytes exfiltrated
 ./demo.sh compare      # offline OFF vs ON across all 3 attacks + 3 benign tasks
@@ -177,7 +178,7 @@ detectors/     rules · injection (regex + DeBERTa ONNX) · taint · exfil   [is
 severity/      feature extraction · deterministic scorer · model slot
 policy/        YAML policy + decision engine (allow/redact/approve/block)
 audit/         SHA-256 hash-chained SQLite log
-dashboard/     FastAPI API + vanilla-JS 3-pane UI (fully offline)
+dashboard/     FastAPI API + vanilla-JS dashboards (classic simulator + 4-pane live SOC console, fully offline)
 adapters/      Python tool wrapper that enforces decisions
 lab/           attacker server · live Ollama agent · scenario runner · sandbox
 eval/          real CPU benchmark suite

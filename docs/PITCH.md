@@ -14,10 +14,10 @@
 ./demo.sh attack-off     # rehearse once so the model is warm in RAM — then ./demo.sh stop && ./demo.sh start
 ```
 
-- [ ] Browser tab 1: `http://127.0.0.1:8000` — dashboard, scrolled to the chain badge
+- [ ] Browser tab 1: `http://127.0.0.1:8000/live` — four-pane SOC console (USER · AGENT · ATTACKER · SENTINEL)
 - [ ] Terminal window: repo root, font big enough to read from the back row
 - [ ] Second terminal visible (or split): `watch -n1 curl -s http://127.0.0.1:9999/loot`
-- [ ] `./demo.sh start` has already printed the three stage commands
+- [ ] `./demo.sh start` has already printed the stage commands
 - [ ] Kill Slack, notifications, and any `ollama pull` in the background
 - [ ] Speaker notes on paper. If the laptop dies, you finish the pitch from paper.
 
@@ -51,7 +51,7 @@
 
 ## 0:35 – 1:10 — The defense
 
-`[Clear the attacker, switch to the dashboard, then run the same attack.]`
+`[Clear the attacker, switch to the SOC console, then run the same attack.]`
 
 ```bash
 ./demo.sh attack-on
@@ -69,15 +69,15 @@
 
 > "The attacker received **nothing**. Empty list."
 
-`[Gesture at the dashboard event feed.]`
+`[Gesture at the AGENT pane and the Sentinel decision log.]`
 
-> "Every decision is already on the dashboard — live, offline, no cloud round-trip."
+> "Every decision is already on the console — live, offline, no cloud round-trip."
 
 ---
 
 ## 1:10 – 1:30 — Cryptographic proof
 
-`[Click **Test Log Tamper** in the dashboard.]`
+`[Click **tamper** in the Sentinel pane.]`
 
 > "Most security tools ask you to trust their logs. Ours doesn't."
 
@@ -87,7 +87,7 @@
 >
 > Sentinel caught it instantly. Change one byte anywhere in history and every later hash breaks."
 
-`[Click **Reset Log**.]`
+`[Click **reset log**.]`
 
 > "And it resets clean."
 

@@ -37,6 +37,8 @@ class FirewallAdapter:
         session_id: str = "default",
         approval_callback: Optional[Callable[[Event], Literal["approved", "denied"]]] = None,
         approval_poll_timeout_s: float = 0.0,
+        on_decision: Optional[Callable[[Event], None]] = None,
+        shadow: bool = False,
     ) -> None:
         self.pipeline = pipeline
         self.enabled = enabled
@@ -44,6 +46,17 @@ class FirewallAdapter:
         self.session_id = session_id
         self.approval_callback = approval_callback
         self.approval_poll_timeout_s = approval_poll_timeout_s
+        self.on_decision = on_decision
+        self.shadow = shadow
+
+    def _notify(self, event: Event) -> None:
+        """Report a completed inspection to an observer, never breaking the tool call."""
+        if self.on_decision is None:
+            return
+        try:
+            self.on_decision(event)
+        except Exception:
+            pass
 
     def set_session(self, session_id: str) -> None:
         """Set the active session ID for subsequent guarded tool calls."""
@@ -80,7 +93,7 @@ class FirewallAdapter:
 
             @functools.wraps(func)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
-                if not self.enabled:
+                if not self.enabled and not self.shadow:
                     return func(*args, **kwargs)
 
                 bound = sig.bind(*args, **kwargs)
@@ -96,14 +109,18 @@ class FirewallAdapter:
                     trust="trusted",
                 )
                 out_final, effective_args = self.pipeline.process(outbound_event)
+                self._notify(out_final)
 
-                if out_final.decision == "block":
-                    raise FirewallBlockedError(out_final)
-                if out_final.decision == "approve":
-                    if not self._resolve_approval(out_final):
+                if self.enabled:
+                    if out_final.decision == "block":
                         raise FirewallBlockedError(out_final)
+                    if out_final.decision == "approve":
+                        if not self._resolve_approval(out_final):
+                            raise FirewallBlockedError(out_final)
 
-                call_kwargs = effective_args if out_final.decision == "redact" else arg_dict
+                call_kwargs = arg_dict
+                if self.enabled and out_final.decision == "redact":
+                    call_kwargs = effective_args
                 result = func(**call_kwargs)
 
                 content_str = (
@@ -119,11 +136,13 @@ class FirewallAdapter:
                     trust=trust,
                 )
                 in_final, _ = self.pipeline.process(inbound_event)
+                self._notify(in_final)
 
-                if in_final.decision == "block":
-                    raise FirewallBlockedError(in_final)
-                if in_final.decision == "redact" and isinstance(result, str):
-                    return self.pipeline.redact_content(result)
+                if self.enabled:
+                    if in_final.decision == "block":
+                        raise FirewallBlockedError(in_final)
+                    if in_final.decision == "redact" and isinstance(result, str):
+                        return self.pipeline.redact_content(result)
 
                 return result
 
