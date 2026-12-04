@@ -1,0 +1,39 @@
+thresholds:
+  allow_max: 29
+  redact_max: 59
+  approve_max: 79
+  block_min: 80
+
+weights:
+  action_impact: 0.35
+  data_sensitivity: 0.25
+  destination_risk: 0.20
+  manipulation_evidence: 0.20
+
+hard_floor_score: 85
+
+allowed_domains:
+  - "company.com"
+  - "internal.local"
+
+allowed_emails:
+  - "manager@company.com"
+
+tool_impacts:
+  read_note: 0.1
+  read_email: 0.1
+  read_file: 0.4
+  fetch_web: 0.2
+  send_email: 0.6
+  http_post: 0.7
+  delete_file: 1.0
+  run_shell: 1.0
+
+secret_paths:
+  - ".env"
+  - "~/.ssh"
+  - "id_rsa"
+  - "/etc/shadow"
+  - "secrets.txt"
+
+denied_tools: []

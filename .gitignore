@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Runtime artifacts
+sentinel_audit.db
+sentinel_audit.db-wal
+sentinel_audit.db-shm
+.demo_pids
+*.log
+
+# Model weights — 713 MB, not suitable for git.
+# Fetch with: .venv/bin/python scripts/fetch_model.py
+models/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
