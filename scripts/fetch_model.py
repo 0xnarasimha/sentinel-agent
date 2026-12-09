@@ -30,7 +30,19 @@ DEFAULT_DEST = Path(__file__).resolve().parent.parent / "models" / "deberta-inje
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", type=Path, default=DEFAULT_DEST)
+    parser.add_argument("--agentguard", action="store_true", help="Fetch the separate CPU tool-risk classifier")
     args = parser.parse_args()
+
+    if args.agentguard:
+        from huggingface_hub import snapshot_download
+
+        dest = DEFAULT_DEST.parent / "agentguard-risk-distilbert" if args.dest == DEFAULT_DEST else args.dest
+        snapshot_download(
+            "taran1812/agentguard-risk-distilbert", revision="2a7cee7cc93ce630060b8f54252691362add6226",
+            local_dir=dest, allow_patterns=["model.safetensors", "config.json", "tokenizer*.json", "README.md"],
+        )
+        print(f"AgentGuard checkpoint: {dest}")
+        return 0
 
     try:
         from huggingface_hub import hf_hub_download

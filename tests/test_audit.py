@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from audit.log import AuditLog
 from core.event import Event, SeverityResult
@@ -33,6 +35,27 @@ def test_audit_append_five_events_and_verify(tmp_path: Path) -> None:
     assert valid is True
     assert err is None
     log.close()
+
+
+def test_audit_concurrent_connections_preserve_hash_chain(tmp_path: Path) -> None:
+    db_file = tmp_path / "audit.db"
+    logs = [AuditLog(db_file) for _ in range(6)]
+    start = Barrier(len(logs), timeout=5)
+
+    def append_batch(log: AuditLog) -> None:
+        start.wait()
+        for i in range(15):
+            log.append(_make_event(i))
+
+    try:
+        with ThreadPoolExecutor(max_workers=len(logs)) as executor:
+            list(executor.map(append_batch, logs))
+
+        assert len(logs[0].get_all()) == 90
+        assert logs[0].verify() == (True, None)
+    finally:
+        for log in logs:
+            log.close()
 
 
 def test_audit_detects_sql_payload_tampering(tmp_path: Path) -> None:

@@ -183,3 +183,21 @@ def test_hard_block_reason_always_appears_first() -> None:
     res = score_event(event, config)
     assert res.score >= 85
     assert res.reasons[0] == "Destructive shell command 'rm -rf' detected."
+
+
+def test_greeting_task_gets_no_tools_and_no_tool_calls(tmp_path: Path) -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Hello! How can I help?"}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = run_live_agent(
+            firewall_enabled=False, user_prompt="hi",
+            db_path=tmp_path / "hi.db", http_client=client,
+        )
+    assert seen and "tools" not in seen[0]
+    assert result["executed_calls"] == []
+    assert result["blocked_calls"] == []
+    assert "Hello" in result["final_response"]

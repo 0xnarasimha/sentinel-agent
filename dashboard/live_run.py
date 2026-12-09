@@ -53,6 +53,7 @@ class LiveRun:
     inject_text: str
     db_path: str
     config_path: str = "policy/default.yaml"
+    provider: str = "ollama"
     status: str = "running"
     session_id: str = ""
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -112,6 +113,7 @@ class LiveRun:
                 "task": self.task,
                 "firewall_enabled": self.firewall_enabled,
                 "model": self.model,
+                "provider": self.provider,
                 "inject_text": self.inject_text,
                 "status": self.status,
                 "session_id": self.session_id,
@@ -147,6 +149,7 @@ class LiveRunner:
         firewall_enabled: bool,
         inject_text: str,
         model: str,
+        provider: str = "ollama",
         db_path: str,
         config_path: str = "policy/default.yaml",
     ) -> tuple[LiveRun, bool]:
@@ -159,6 +162,7 @@ class LiveRunner:
                 task=task,
                 firewall_enabled=firewall_enabled,
                 model=model,
+                provider=provider,
                 inject_text=inject_text,
                 db_path=db_path,
                 config_path=config_path,
@@ -176,6 +180,7 @@ class LiveRunner:
             run_live_agent(
                 firewall_enabled=run.firewall_enabled,
                 model=run.model,
+                provider=run.provider,
                 db_path=run.db_path,
                 config_path=run.config_path,
                 user_prompt=run.task,

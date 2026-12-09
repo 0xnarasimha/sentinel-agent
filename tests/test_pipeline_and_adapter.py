@@ -94,3 +94,25 @@ def test_adapter_enabled_allows_benign_tool_and_logs(tmp_path: Path) -> None:
     rows = pipeline.audit_log.get_all()
     assert len(rows) == 2
     assert all(r["decision"] == "allow" for r in rows)
+
+
+def test_adapter_preserves_positional_and_variadic_arguments(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    adapter = FirewallAdapter(pipeline)
+
+    @adapter.guard("read_note")
+    def read_note(
+        title: str, /, *sections: str, format: str = "plain", **options: str
+    ) -> str:
+        return f"{title}: {', '.join(sections)} ({format}; {options['language']})"
+
+    try:
+        assert read_note("Meeting", "agenda", "notes", language="English") == (
+            "Meeting: agenda, notes (plain; English)"
+        )
+        assert [row["direction"] for row in pipeline.audit_log.get_all()] == [
+            "outbound",
+            "inbound",
+        ]
+    finally:
+        pipeline.audit_log.close()

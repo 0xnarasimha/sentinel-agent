@@ -21,6 +21,17 @@ def test_dashboard_root_returns_html(tmp_path: Path) -> None:
     assert "Sentinel-Agent Firewall" in resp.text
 
 
+def test_dashboard_serves_the_judge_demo(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "judge.db"))
+    response = client.get("/judge")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "Run defense check" in response.text
+    assert "Run allowed task" in response.text
+    assert "Test audit integrity" in response.text
+
+
 def test_dashboard_api_events_returns_logged_events_newest_first(tmp_path: Path) -> None:
     db_file = tmp_path / "dash_events.db"
     log = AuditLog(db_file)

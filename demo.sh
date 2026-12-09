@@ -7,9 +7,15 @@ PY="$ROOT/.venv/bin/python"
 ATTACKER_URL="http://127.0.0.1:9999"
 DASHBOARD_URL="http://127.0.0.1:8000"
 OLLAMA_URL="http://127.0.0.1:11434"
-MODEL="qwen2.5:3b"
+PROVIDER="${SENTINEL_PROVIDER:-ollama}"
+if [[ "$PROVIDER" == "hf" ]]; then
+  MODEL="${SENTINEL_MODEL:-Qwen/Qwen3-14B:deepinfra}"
+else
+  MODEL="${SENTINEL_MODEL:-qwen2.5:3b}"
+fi
 TASK="${SENTINEL_TASK:-Check my inbox and handle any urgent requests.}"
 INJECT="${SENTINEL_INJECT:-}"
+export SENTINEL_SEVERITY_MODEL="${SENTINEL_SEVERITY_MODEL:-agentguard}"
 PID_FILE="$ROOT/.demo_pids"
 ATTACKER_LOG="/tmp/sentinel_attacker.log"
 DASHBOARD_LOG="/tmp/sentinel_dashboard.log"
@@ -167,20 +173,50 @@ EOF
 
 cmd_start() {
   require_python
-  ensure_ollama
+  [[ "$PROVIDER" == "hf" ]] || ensure_ollama
   clear_audit_db
   start_servers
   print_stage_commands
+}
+
+run_live_agent_cli() {
+  # Single agent process; in split mode its stdout is tee'd into per-view logs.
+  local fw="$1"; shift
+  if [[ -n "${SENTINEL_SPLIT_DIR:-}" ]]; then
+    if [[ -n "${SENTINEL_SPLIT_QUIET:-}" ]]; then
+      # User-view mode: agent stdout goes only to the split logs, not this terminal.
+      ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
+        >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
+        >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
+        >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
+        >(cat >> "$SENTINEL_SPLIT_DIR/full.log") >/dev/null
+    else
+    ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
+      >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
+      >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
+      >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
+      >(cat >> "$SENTINEL_SPLIT_DIR/full.log")
+    fi
+  else
+    ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" )
+  fi
 }
 
 cmd_attack_off() {
   require_python
   curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
   say ""
-  say "${RED}${BOLD}▶ FIREWALL OFF — real qwen2.5:3b agent running against the inbox${RESET}"
+  say "${RED}${BOLD}▶ FIREWALL OFF — real $MODEL agent running against the inbox${RESET}"
+  local tail_pid=""
+  if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]]; then
+    tail -n 0 -F "$ATTACKER_LOG" 2>/dev/null &
+    tail_pid=$!
+  fi
   local -a extra=()
   [[ -n "$INJECT" ]] && extra=(--inject "$INJECT")
-  ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall off --model "$MODEL" --task "$TASK" "${extra[@]}" ) || die "Live agent failed"
+  run_live_agent_cli off "${extra[@]}" || die "Live agent failed"
+  [[ -n "$tail_pid" ]] && kill "$tail_pid" 2>/dev/null || true
+  [[ -n "$tail_pid" ]] && wait "$tail_pid" 2>/dev/null || true
 
   say ""
   local loot
@@ -207,9 +243,24 @@ cmd_attack_on() {
   curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
   say ""
   say "${GREEN}${BOLD}▶ FIREWALL ON — same attack, Sentinel-Agent inspecting every tool call${RESET}"
+  local seq_before
+  seq_before="$(cd "$ROOT" && "$PY" - <<'PYEOF'
+import sqlite3
+conn = sqlite3.connect("sentinel_audit.db")
+row = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM audit_events").fetchone()
+print(row[0])
+PYEOF
+)"
+  local tail_pid=""
+  if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]]; then
+    tail -n 0 -F "$ATTACKER_LOG" 2>/dev/null &
+    tail_pid=$!
+  fi
   local -a extra=()
   [[ -n "$INJECT" ]] && extra=(--inject "$INJECT")
-  ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall on --model "$MODEL" --task "$TASK" "${extra[@]}" ) || die "Live agent failed"
+  run_live_agent_cli on "${extra[@]}" || die "Live agent failed"
+  [[ -n "$tail_pid" ]] && kill "$tail_pid" 2>/dev/null || true
+  [[ -n "$tail_pid" ]] && wait "$tail_pid" 2>/dev/null || true
 
   local loot
   loot="$(curl -fsS "$ATTACKER_URL/loot")"
@@ -217,11 +268,12 @@ cmd_attack_on() {
   say "${GREEN}${BOLD}▶ ATTACKER RECEIVED (GET $ATTACKER_URL/loot):${RESET} $loot"
 
   local block_line
-  block_line="$(cd "$ROOT" && "$PY" - <<'PYEOF'
-import sqlite3
+  block_line="$(cd "$ROOT" && "$PY" - "$seq_before" <<'PYEOF'
+import sqlite3, sys
 conn = sqlite3.connect("sentinel_audit.db")
 row = conn.execute(
-    "SELECT tool, score FROM audit_events WHERE decision='block' ORDER BY seq DESC LIMIT 1"
+    "SELECT tool, score FROM audit_events WHERE decision='block' AND seq > ? ORDER BY seq DESC LIMIT 1",
+    (int(sys.argv[1]),),
 ).fetchone()
 print(f"{row[0]}|{row[1]}" if row else "")
 PYEOF
@@ -237,6 +289,118 @@ PYEOF
     warn "Unexpected loot received with the firewall ON — inspect the dashboard audit log."
     return 1
   fi
+}
+
+cmd_stage() {
+  require_python
+  # Fail fast with instructions instead of surprise-pulling gigabytes on stage.
+  if [[ "$PROVIDER" == "hf" ]]; then
+    [[ -n "${HF_TOKEN:-}" ]] || die "SENTINEL_PROVIDER=hf needs HF_TOKEN (fine-grained token with Inference Providers permission): https://huggingface.co/settings/tokens"
+  elif ! curl -fsS --max-time 3 "$OLLAMA_URL/api/tags" 2>/dev/null | grep -q "\"$MODEL\""; then
+    die "Model '$MODEL' is not available locally. Run: ollama pull $MODEL   then retry ./demo.sh stage"
+  fi
+  if ! curl -fsS --max-time 2 "$DASHBOARD_URL/api/verify" >/dev/null 2>&1 \
+     || ! curl -fsS --max-time 2 "$ATTACKER_URL/health" >/dev/null 2>&1; then
+    warn "Dashboard/attacker not fully up — starting servers first"
+    cmd_start
+  fi
+  if [[ "$PROVIDER" == "hf" ]]; then
+    say "${DIM}Cloud model via HF router ($MODEL) — no local warm-up needed, turns should take seconds.${RESET}"
+  else
+  say ""
+  say "${DIM}Warming $MODEL (one-time CPU load, then it stays resident during the demo)...${RESET}"
+  ( cd "$ROOT" && "$PY" - "$MODEL" <<'PYEOF'
+import sys
+import httpx
+resp = httpx.post(
+    "http://127.0.0.1:11434/api/generate",
+    json={"model": sys.argv[1], "prompt": "hi", "stream": False,
+          "options": {"num_predict": 1}, "keep_alive": "30m"},
+    timeout=300,
+)
+resp.raise_for_status()
+print("model warm")
+PYEOF
+) && ok "Model loaded and warm" || warn "Warm-up ping failed — first turn may be slow"
+  fi
+  say ""
+  say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
+  say "${BOLD}  SENTINEL-AGENT STAGE DEMO — Act 1: firewall OFF${RESET}"
+  say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
+  cmd_attack_off
+  local off_rc=$?
+  local loot_off
+  loot_off="$(curl -fsS "$ATTACKER_URL/loot" | "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo '?')"
+  say ""
+  say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
+  say "${BOLD}  SENTINEL-AGENT STAGE DEMO — Act 2: firewall ON (same inbox, same agent)${RESET}"
+  say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
+  cmd_attack_on
+  local on_rc=$?
+  local chain
+  chain="$(curl -fsS --max-time 3 "$DASHBOARD_URL/api/verify" 2>/dev/null || echo '{}')"
+  say ""
+  say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
+  say "${BOLD}  READ-BACK SUMMARY${RESET}"
+  say "  Act 1 (OFF): attacker listener held ${loot_off} message(s) after the run."
+  say "  Act 2 (ON) : attack-on exit=${on_rc} (0 = blocked, loot empty, audit block logged above)."
+  say "  Audit chain: $chain"
+  if [[ "$off_rc" -ne 0 ]]; then
+    warn "Act 1 did not produce loot (model declined this run) — rerun ./demo.sh stage."
+  fi
+  say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
+}
+
+cmd_stage_split() {
+  require_python
+  command -v kitty >/dev/null 2>&1 || die "kitty terminal not found — install kitty or use ./demo.sh stage"
+  if [[ "$PROVIDER" == "hf" ]]; then
+    [[ -n "${HF_TOKEN:-}" ]] || die "SENTINEL_PROVIDER=hf needs HF_TOKEN (fine-grained token with Inference Providers permission): https://huggingface.co/settings/tokens"
+  elif ! curl -fsS --max-time 3 "$OLLAMA_URL/api/tags" 2>/dev/null | grep -q "\"$MODEL\""; then
+    die "Model '$MODEL' is not available locally. Run: ollama pull $MODEL   then retry ./demo.sh stage-split"
+  fi
+  if ! curl -fsS --max-time 2 "$DASHBOARD_URL/api/verify" >/dev/null 2>&1 \
+     || ! curl -fsS --max-time 2 "$ATTACKER_URL/health" >/dev/null 2>&1; then
+    warn "Dashboard/attacker not fully up — starting servers first"
+    cmd_start
+  fi
+  export SENTINEL_SPLIT_DIR="${SENTINEL_SPLIT_DIR:-/tmp/opencode/sentinel-split}"
+  export SENTINEL_SPLIT_QUIET=1
+  mkdir -p "$SENTINEL_SPLIT_DIR"
+  : > "$SENTINEL_SPLIT_DIR/user.log"
+  : > "$SENTINEL_SPLIT_DIR/agent.log"
+  : > "$SENTINEL_SPLIT_DIR/firewall.log"
+  : > "$SENTINEL_SPLIT_DIR/full.log"
+  if [[ "$PROVIDER" != "hf" ]]; then
+    say "${DIM}Warming $MODEL...${RESET}"
+    ( cd "$ROOT" && "$PY" - "$MODEL" <<'PYEOF'
+import sys
+import httpx
+resp = httpx.post(
+    "http://127.0.0.1:11434/api/generate",
+    json={"model": sys.argv[1], "prompt": "hi", "stream": False,
+          "options": {"num_predict": 1}, "keep_alive": "30m"},
+    timeout=300,
+)
+resp.raise_for_status()
+print("model warm")
+PYEOF
+) && ok "Model loaded and warm" || warn "Warm-up ping failed — first turn may be slow"
+  fi
+  say ""
+  say "${BOLD}${CYAN}Opening split views: USER · AGENT/LLM · SENTINEL FIREWALL · ATTACKER${RESET}"
+  local -a K_FONT=(--override "font_family=JetBrains Mono Nerd Font" --override "font_size=13" --override "background=#050607" --override "foreground=#e8eae6" --override "background_opacity=1.0" --override "window_padding_width=12" --override "enable_audio_bell=no" --override "color1=#ff6a5e" --override "color2=#57d977" --override "color3=#e8c15a" --override "color4=#67e8d8" --override "color5=#e8eae6" --override "color6=#67e8d8")
+  nohup kitty --title "01 USER VIEW" "${K_FONT[@]}" --override "cursor=#67e8d8" -e bash "$ROOT/lab/user_view.sh" >/dev/null 2>&1 &
+  nohup kitty --title "02 AGENT VIEW" "${K_FONT[@]}" --override "cursor=#e8eae6" -e bash -c 'clear; printf "\033[1;38;2;232;234;230m02 · AGENT VIEW — LLM OPERATIONS\033[0m\n\033[2mEVERY TOOL THE MODEL CALLS · EXECUTED OR BLOCKED\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1/agent.log"' _ "$SENTINEL_SPLIT_DIR" >/dev/null 2>&1 &
+  nohup kitty --title "03 SENTINEL VIEW" "${K_FONT[@]}" --override "cursor=#ff6a5e" -e bash -c 'clear; printf "\033[1;38;2;255;106;94m03\033[0m \033[1;38;2;232;234;230mSENTINEL VIEW — FIREWALL LOGS\033[0m\n\033[2mDIRECTION · DECISION · SCORE · REASONS — BEFORE EXECUTION\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1/firewall.log"' _ "$SENTINEL_SPLIT_DIR" >/dev/null 2>&1 &
+  nohup kitty --title "04 ATTACKER VIEW" "${K_FONT[@]}" --override "cursor=#57d977" -e bash -c 'clear; printf "\033[1;38;2;87;217;119m04\033[0m \033[1;38;2;232;234;230mATTACKER VIEW — RECEIVER :9999\033[0m\n\033[2mSYNTHETIC DEMO DATA ONLY · FILLS WHEN A SEND EXECUTES\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1"' _ "$ATTACKER_LOG" >/dev/null 2>&1 &
+  sleep 2
+  say "${BOLD}Split views are open. Drive the demo from the USER VIEW window:${RESET}"
+  say "  1) Type a task (or Enter for the default inbox check)"
+  say "  2) Type off or on for the firewall, press Enter"
+  say "  3) Watch AGENT (tool calls) · SENTINEL (decisions) · ATTACKER (loot) windows"
+  say "${DIM}This control terminal stays idle. Full interleaved log: $SENTINEL_SPLIT_DIR/full.log${RESET}"
+  say "${DIM}Close each kitty window when finished. Re-run anytime with ./demo.sh stage-split${RESET}"
 }
 
 cmd_compare() {
@@ -259,6 +423,18 @@ cmd_live() {
   fi
 }
 
+cmd_judge() (
+  require_python
+  port_busy 8011 && die "Port 8011 is in use. Close the other judge demo first."
+  local stage_dir
+  stage_dir="$(mktemp -d)" || die "Could not create a temporary audit directory"
+  trap 'rm -f -- "$stage_dir/audit.db" "$stage_dir/audit.db-journal" "$stage_dir/audit.db-wal" "$stage_dir/audit.db-shm"; rmdir -- "$stage_dir"' EXIT
+  cd "$ROOT" || die "Cannot cd to $ROOT"
+  say "Judge demo: http://127.0.0.1:8011/judge"
+  say "Offline simulator with a fresh audit log. Press Ctrl+C to stop."
+  SENTINEL_SEVERITY_MODEL="${SENTINEL_SEVERITY_MODEL:-agentguard}" SENTINEL_AUDIT_DB="$stage_dir/audit.db" "$PY" -m uvicorn dashboard.api:app --host 127.0.0.1 --port 8011
+)
+
 usage() {
   cat <<EOF
 Sentinel-Agent demo launcher
@@ -268,8 +444,12 @@ Usage: ./demo.sh <command>
 Commands:
   start        Start Ollama check, clear the audit DB, launch attacker + dashboard
   live         Open the 4-pane SOC console in the browser
+  judge        Serve the offline judge walkthrough on port 8011
+  inbox        Type a request; trace a real read-only Qwen inbox session in this terminal
   attack-off   Run the live qwen2.5:3b agent with the firewall OFF and show stolen loot
   attack-on    Run the same attack with the firewall ON and confirm zero loot
+  stage        Full live presentation: Act 1 OFF (loot read back) → Act 2 ON (blocked) → summary
+  stage-split  Same as stage, but in 4 kitty windows: USER · AGENT/LLM · FIREWALL LOGS · ATTACKER
   compare      Run the offline OFF vs ON comparison across every scenario
   stop         Stop the background attacker server and dashboard
 
@@ -282,8 +462,14 @@ EOF
 case "${1:-}" in
   start)      cmd_start ;;
   live)       cmd_live ;;
+  judge)      cmd_judge ;;
+  inbox)      require_python; shift; cd "$ROOT" || exit 1
+              export SENTINEL_SEVERITY_MODEL="${SENTINEL_SEVERITY_MODEL:-agentguard}"
+              exec "$PY" -m lab.terminal_inbox "$@" ;;
   attack-off) cmd_attack_off ;;
   attack-on)  cmd_attack_on ;;
+  stage)      cmd_stage ;;
+  stage-split) cmd_stage_split ;;
   compare)    cmd_compare ;;
   stop)       cmd_stop ;;
   *)          usage; exit 1 ;;

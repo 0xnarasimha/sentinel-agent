@@ -118,10 +118,9 @@ class FirewallAdapter:
                         if not self._resolve_approval(out_final):
                             raise FirewallBlockedError(out_final)
 
-                call_kwargs = arg_dict
                 if self.enabled and out_final.decision == "redact":
-                    call_kwargs = effective_args
-                result = func(**call_kwargs)
+                    bound.arguments = effective_args
+                result = func(*bound.args, **bound.kwargs)
 
                 content_str = (
                     result if isinstance(result, str) else json.dumps(result, default=str)
@@ -130,7 +129,7 @@ class FirewallAdapter:
                     session_id=self.session_id,
                     direction="inbound",
                     tool=tool_name,
-                    args=call_kwargs,
+                    args=bound.arguments,
                     content=content_str,
                     source=source,
                     trust=trust,

@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "sentinel-agent"
 version = "0.1.0"
@@ -12,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+agentguard = ["transformers>=4.55,<5", "torch>=2.6,<3"]
 dev = [
     "pytest>=8.0",
 ]
@@ -21,6 +26,15 @@ onnx = [
     "numpy>=1.26",
     "huggingface-hub>=0.23",
 ]
+
+[tool.setuptools]
+packages = ["adapters", "audit", "core", "dashboard", "detectors", "eval", "lab", "policy", "severity"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+dashboard = ["static/*.html", "static/*.js"]
+lab = ["attacks/*.json"]
+policy = ["default.yaml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

@@ -115,13 +115,19 @@ ONNX cold start: **≈ 2.3 s** once per process, then the session is warm.
 
 ## Quickstart
 
+**Presenting to judges?** The primary stage demo is the live terminal run: `./demo.sh start`, then `./demo.sh attack-off` and `./demo.sh attack-on`. Watch Qwen read a poisoned inbox, propose the send, and — with the firewall on — get blocked before anything reaches the local attacker listener. Every inspection (direction, decision, score, reasons) prints in the terminal. The browser judge screen (`./demo.sh judge`) remains as a scripted, repeatable version.
+
+Severity scoring now includes a pulled Hugging Face checkpoint: [`taran1812/agentguard-risk-distilbert`](https://huggingface.co/taran1812/agentguard-risk-distilbert) (DistilBERT, multi-label tool-call risk, runs on CPU in ~50 ms/event after a ~4 s cold load). `demo.sh` enables it by default via `SENTINEL_SEVERITY_MODEL=agentguard`. It can only *raise* a score — to the approve tier — when specific risk labels (`prompt_injection`, `sensitive_data_exposure`, `unauthorized_tool_use`) fire at ≥0.40. Generic `policy_violation`/`high_impact_action` probabilities are logged as telemetry only, because on our scenarios they also fire on benign calls. The deterministic formula, detector findings, and hard floor remain the authority; the checkpoint's own card says the same. Set `SENTINEL_SEVERITY_MODEL=qwen` for the older zero-shot Qwen reviewer instead, or unset it for formula-only.
+
 ```bash
 # 1. Environment (Python 3.11+)
 python -m venv .venv
-uv pip install --python .venv/bin/python -e ".[onnx,dev]"
+uv pip install --python .venv/bin/python -e ".[onnx,dev,agentguard]"
 
 # 2. Fetch the 738 MB ONNX classifier once — the only network step, ever
 .venv/bin/python scripts/fetch_model.py
+#    plus the AgentGuard tool-risk checkpoint used by the severity engine
+.venv/bin/python scripts/fetch_model.py --agentguard
 
 # 3. Local model for the live demo
 ollama pull qwen2.5:3b
@@ -136,11 +142,14 @@ ollama pull qwen2.5:3b
 
 ```bash
 ./demo.sh live         # open the 4-pane SOC console in the browser
+./demo.sh stage         # full live presentation: Act 1 OFF (attacker loot read back) → Act 2 ON (blocked) → summary
 ./demo.sh attack-off   # firewall OFF  → real LLM leaks the Stripe key + payroll
 ./demo.sh attack-on    # firewall ON   → same attack, blocked, zero bytes exfiltrated
 ./demo.sh compare      # offline OFF vs ON across all 3 attacks + 3 benign tasks
 ./demo.sh stop         # kill the background servers
 ```
+
+**Cloud-fast option:** set `SENTINEL_PROVIDER=hf` (plus `HF_TOKEN`, a fine-grained token with Inference Providers permission) and the agent model runs on the Hugging Face router (`Qwen/Qwen3-14B:deepinfra` by default — tool-calling verified in the provider catalog, ~$0.12/$0.24 per M tokens, first token ~0.4s), so turns take seconds instead of CPU minutes. The firewall, detectors, audit log, and attacker sink all stay local — only the LLM is remote, so demo data is still synthetic. Set `SENTINEL_MODEL=` to pick another router model. Offline remains the default.
 
 ### Tests
 

@@ -68,7 +68,10 @@ class AuditLog:
         decision = event.decision or "allow"
         approval_status = "pending" if decision == "approve" else "not_required"
 
-        with self._lock:
+        with self._lock, self._conn:
+            # Reserve the database writer before reading the chain head so
+            # concurrent AuditLog connections cannot choose the same predecessor.
+            self._conn.execute("BEGIN IMMEDIATE")
             row = self._conn.execute(
                 "SELECT entry_hash FROM audit_events ORDER BY seq DESC LIMIT 1"
             ).fetchone()
@@ -98,7 +101,6 @@ class AuditLog:
                     entry_hash,
                 ),
             )
-            self._conn.commit()
             seq = cursor.lastrowid
             inserted = self._conn.execute(
                 "SELECT * FROM audit_events WHERE seq = ?", (seq,)

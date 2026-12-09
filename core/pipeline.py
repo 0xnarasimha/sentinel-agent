@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,9 @@ from detectors.injection import detect_injection
 from detectors.rules import detect_rules
 from detectors.taint import TaintTracker
 from policy.engine import decide, redact_text
+from severity.agentguard import AgentGuardSeverity
 from severity.model_slot import SeverityModel
+from severity.qwen import QwenSeverityModel
 from severity.scorer import score_event
 
 
@@ -27,12 +30,19 @@ class SentinelPipeline:
         db_path: str | Path = "sentinel_audit.db",
         use_onnx: bool = True,
         severity_model: SeverityModel | None = None,
+        user_request: str = "Not supplied",
     ) -> None:
         self.config: FirewallConfig = load_config(config_path)
         self.audit_log = AuditLog(db_path)
         self.taint_tracker = TaintTracker()
         self.use_onnx = use_onnx
         self.severity_model = severity_model
+        if severity_model is None:
+            selected = os.environ.get("SENTINEL_SEVERITY_MODEL")
+            if selected == "qwen":
+                self.severity_model = QwenSeverityModel(self.config)
+            elif selected == "agentguard":
+                self.severity_model = AgentGuardSeverity(self.config, user_request)
 
     def reset_session(self, session_id: str) -> None:
         """Clear per-session taint state."""
