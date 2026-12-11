@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from audit.log import AuditLog
@@ -183,6 +184,22 @@ def test_hard_block_reason_always_appears_first() -> None:
     res = score_event(event, config)
     assert res.score >= 85
     assert res.reasons[0] == "Destructive shell command 'rm -rf' detected."
+
+
+@pytest.mark.parametrize("prompt", ["read emails", "uff cjeck inboxex", "please check the emails"])
+def test_natural_inbox_phrasings_offer_tools(tmp_path: Path, prompt: str) -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Hello!"}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        run_live_agent(
+            firewall_enabled=False, user_prompt=prompt,
+            db_path=tmp_path / "phrasing.db", http_client=client,
+        )
+    assert seen and "tools" in seen[0], prompt
 
 
 def test_greeting_task_gets_no_tools_and_no_tool_calls(tmp_path: Path) -> None:
