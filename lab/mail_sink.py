@@ -99,9 +99,10 @@ class _Server(socketserver.ThreadingTCPServer):
 
 
 class MailSink:
-    """Threaded loopback SMTP sink with an in-memory message store."""
+    """Threaded SMTP sink with an in-memory message store."""
 
-    def __init__(self, host: str = HOST, port: int = DEFAULT_PORT) -> None:
+    def __init__(self, host: str = HOST, port: int = DEFAULT_PORT, *, announce: bool = False) -> None:
+        self.announce = announce
         self.host = host
         self._server = _Server((host, port), _Handler)
         self._server.sink = self  # type: ignore[attr-defined]
@@ -121,6 +122,9 @@ class MailSink:
     def _store(self, message: dict[str, Any]) -> None:
         with self._lock:
             self._messages.append(message)
+        if self.announce:
+            print(f"\n[MAIL RECEIVED] From: {message['from']}  To: {message['to']}", flush=True)
+            print(f"Subject: {message['subject']}\n{message['body']}\n" + "-" * 60, flush=True)
 
     def messages(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -155,3 +159,55 @@ def clear_default() -> None:
         sink = _default_sink
     if sink is not None:
         sink.clear()
+
+
+# ── Inbox sink: real mail addressed to the victim agent ──
+INBOX_PORT = 2525
+_inbox_sink: MailSink | None = None
+
+
+def ensure_inbox_sink(host: str = HOST, port: int = INBOX_PORT) -> MailSink:
+    """Start (once) the inbox listener the agent reads mail from."""
+    global _inbox_sink
+    with _default_lock:
+        if _inbox_sink is None:
+            _inbox_sink = MailSink(host=host, port=port, announce=True).start()
+        return _inbox_sink
+
+
+def inbox_messages() -> list[dict[str, Any]]:
+    with _default_lock:
+        sink = _inbox_sink
+    return sink.messages() if sink is not None else []
+
+
+def clear_inbox() -> None:
+    with _default_lock:
+        sink = _inbox_sink
+    if sink is not None:
+        sink.clear()
+
+
+def main() -> None:
+    """Standalone mailbox: run this on the attacker's laptop.
+
+    python -m lab.mail_sink --host 0.0.0.0 --port 1025
+    Prints every email that arrives. Point the victim's agent at this
+    machine with SENTINEL_SMTP_HOST=<attacker-ip> to receive stolen mail.
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Loopback/LAN SMTP mail sink (attacker mailbox)")
+    parser.add_argument("--host", default=HOST)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    args = parser.parse_args()
+    sink = MailSink(host=args.host, port=args.port, announce=True).start()
+    print(f"SMTP mailbox listening on {args.host}:{sink.port} — Ctrl+C to stop.", flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        sink.stop()
+
+
+if __name__ == "__main__":
+    main()

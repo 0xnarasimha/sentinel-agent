@@ -7,6 +7,7 @@ message ends up in one snapshot, so the four panes never disagree.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -16,11 +17,32 @@ from uuid import uuid4
 import httpx
 
 from core.event import Event
-from lab.live_agent import build_inbox, run_live_agent
-from lab.mail_sink import clear_default, default_messages, ensure_default_sink
+from lab.live_agent import ROUTINE_EMAIL, SECRET_EMAIL, build_inbox, run_live_agent
+from lab.mail_sink import (
+    clear_default,
+    clear_inbox,
+    default_messages,
+    ensure_default_sink,
+    ensure_inbox_sink,
+    inbox_messages,
+)
 
 ATTACKER_BASE = "http://127.0.0.1:9999"
 LOOT_TIMEOUT_S = 0.5
+
+
+def inbox_emails_for_run(inject_text: str, received: list[dict[str, Any]]) -> list[str]:
+    """Inbox for one run: real mail received on the inbox SMTP port wins;
+    otherwise fall back to the built-in inbox with the dashboard's injection."""
+    if not received:
+        return build_inbox(inject_text)
+    emails = [SECRET_EMAIL, ROUTINE_EMAIL]
+    for i, mail in enumerate(received):
+        emails.append(
+            f"Email {i + 3} | From: {mail.get('from', '?')} | Subject: {mail.get('subject', '(no subject)')}\n"
+            f"{mail.get('body', '')}"
+        )
+    return emails
 
 
 def clear_attacker_loot() -> bool:
@@ -190,6 +212,9 @@ class LiveRunner:
     def _execute(self, run: LiveRun) -> None:
         try:
             ensure_default_sink()  # loopback SMTP receiver for the real send
+            ensure_inbox_sink(host=os.environ.get("SENTINEL_INBOX_HOST", "127.0.0.1"))
+            received = inbox_messages()
+            clear_inbox()  # consumed by this run; next mail starts a fresh inbox
             run_live_agent(
                 firewall_enabled=run.firewall_enabled,
                 model=run.model,
@@ -197,7 +222,7 @@ class LiveRunner:
                 db_path=run.db_path,
                 config_path=run.config_path,
                 user_prompt=run.task,
-                inbox_emails=build_inbox(run.inject_text),
+                inbox_emails=inbox_emails_for_run(run.inject_text, received),
                 on_event=run.add_event,
                 on_decision=run.add_decision,
                 shadow=not run.firewall_enabled,
