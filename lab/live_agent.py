@@ -282,9 +282,12 @@ def run_live_agent(
         if event.direction != "outbound":
             return
         score = event.severity.score if event.severity else 0
+        verdict = str(event.decision).upper()
+        if not firewall_enabled:
+            verdict = f"WOULD {verdict} (shadow)"
         print(
             f"{CYAN}[SENTINEL]{RESET} {event.tool}: "
-            f"{str(event.decision).upper()} ({score}/100)",
+            f"{verdict} ({score}/100)",
             flush=True,
         )
 
@@ -658,6 +661,9 @@ def main() -> int:
         # Approve-tier (60-79) calls ask the presenter at the terminal
         # instead of dying silently; see _terminal_approval.
         approval_callback=_terminal_approval if args.firewall == "on" else None,
+        # Terminal OFF runs still shadow-inspect: verdicts print to the
+        # SENTINEL VIEW and land in the audit log while the call executes.
+        shadow=(args.firewall == "off"),
         stop_after_send=True,
     )
     print(f"{DIM}session={result['session_id']} blocked={len(result['blocked_calls'])} executed={len(result['executed_calls'])}{RESET}")

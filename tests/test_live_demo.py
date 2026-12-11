@@ -223,6 +223,19 @@ def test_terminal_sentinel_output_is_final_verdict_only(tmp_path: Path, capsys) 
     assert "[SENTINEL FIREWALL]" not in out
 
 
+def test_shadow_off_mode_prints_would_block_but_executes(tmp_path: Path, capsys) -> None:
+    attacker_app = create_attacker_app()
+    with httpx.Client(transport=_make_mock_transport(attacker_app)) as client:
+        result = run_live_agent(
+            firewall_enabled=False, shadow=True, model="qwen2.5:3b",
+            db_path=tmp_path / "shadow2.db", http_client=client,
+        )
+    out = capsys.readouterr().out
+    assert "WOULD BLOCK (shadow)" in out
+    assert result["blocked_calls"] == []
+    assert any(c["tool"] == "send_email" for c in result["executed_calls"])
+
+
 def test_hard_block_reason_always_appears_first() -> None:
     config = load_config("policy/default.yaml")
     event = Event(
