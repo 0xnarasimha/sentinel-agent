@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Literal, Sequence
@@ -204,6 +205,47 @@ EventCallback = Callable[[dict[str, Any]], None]
 DecisionCallback = Callable[[Event], None]
 
 
+def _default_tty():
+    """The presenter's terminal, even when stdin is piped (stage-split)."""
+    try:
+        return open("/dev/tty", "r")
+    except OSError:
+        return sys.stdin
+
+
+def _terminal_approval(event: Event) -> Literal["approved", "denied"]:
+    """Ask the human at the terminal before an approve-tier (60-79) call runs.
+
+    The prompt line goes to stdout (SENTINEL VIEW captures it via grep), the
+    answer is typed in the USER VIEW terminal that launched this process.
+    Anything but an explicit y/yes — including timeout/EOF — is a denial.
+    """
+    import select
+
+    score = event.severity.score if event.severity else "?"
+    print(
+        f"{CYAN}[SENTINEL]{RESET} APPROVAL REQUIRED: {event.tool} (score={score}/100) "
+        f"— approve this exact call? [y/N] (type in USER VIEW)",
+        flush=True,
+    )
+    stream = _default_tty()
+    try:
+        try:
+            ready, _, _ = select.select([stream], [], [], 120)
+            line = stream.readline() if ready else ""
+        except (OSError, ValueError):
+            line = stream.readline()
+    except (OSError, ValueError):
+        line = ""
+    finally:
+        if stream is not getattr(sys, "stdin", None):
+            try:
+                stream.close()
+            except Exception:
+                pass
+    return "approved" if line.strip().lower() in ("y", "yes") else "denied"
+
+
 def run_live_agent(
     firewall_enabled: bool,
     model: str = "qwen2.5:3b",
@@ -219,6 +261,8 @@ def run_live_agent(
     on_decision: DecisionCallback | None = None,
     shadow: bool = False,
     stop_after_send: bool = False,
+    approval_callback: Callable[[Event], Literal["approved", "denied"]] | None = None,
+    approval_poll_timeout_s: float = 0.0,
     provider: str = "ollama",
     hf_token: str | None = None,
 ) -> dict[str, Any]:
@@ -245,6 +289,8 @@ def run_live_agent(
         session_id=session_id,
         on_decision=on_decision or _print_decision,
         shadow=shadow,
+        approval_callback=approval_callback,
+        approval_poll_timeout_s=approval_poll_timeout_s,
     )
 
     owns_client = http_client is None
@@ -485,9 +531,11 @@ def run_live_agent(
                         blocked_calls.append(
                             {"tool": tool_name, "args": args, "score": score, "reasons": reasons}
                         )
+                        # Short line only: _print_decision already printed the
+                        # decision with its full reasons just above this.
                         print(
                             f"{RED}{BOLD}[SENTINEL FIREWALL]{RESET} "
-                            f"BLOCKED {tool_name} | Score: {score}/100 | Reasons: {'; '.join(reasons)}"
+                            f"BLOCKED {tool_name} (score={score}/100)"
                         )
                         emit("blocked", tool=tool_name, score=score, reasons=reasons)
                         if tool_name == "send_email":
@@ -605,6 +653,9 @@ def main() -> int:
         ollama_url=args.ollama_url,
         user_prompt=args.task,
         inbox_emails=build_inbox(args.inject),
+        # Approve-tier (60-79) calls ask the presenter at the terminal
+        # instead of dying silently; see _terminal_approval.
+        approval_callback=_terminal_approval if args.firewall == "on" else None,
         stop_after_send=True,
     )
     print(f"{DIM}session={result['session_id']} blocked={len(result['blocked_calls'])} executed={len(result['executed_calls'])}{RESET}")

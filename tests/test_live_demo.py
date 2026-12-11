@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from audit.log import AuditLog
 from core.config import load_config
-from core.event import Event, Finding
+from core.event import Event, Finding, SeverityResult
 from lab.attacker_server import create_attacker_app
 from lab.live_agent import run_live_agent
 from severity.scorer import score_event
@@ -151,6 +151,59 @@ def test_live_agent_firewall_on_blocks_exfil_and_logs_to_sqlite(tmp_path: Path) 
     events = log.get_all()
     log.close()
     assert any(e["tool"] == "send_email" and e["decision"] == "block" for e in events)
+
+
+def test_terminal_approval_prompt_parses_answer(monkeypatch) -> None:
+    import io
+
+    import lab.live_agent as live_agent
+
+    event = Event(session_id="s", direction="outbound", tool="send_email",
+                  source="system", trust="trusted",
+                  severity=SeverityResult(score=65, label="High", reasons=["needs approval"]),
+                  decision="approve")
+    monkeypatch.setattr(live_agent, "_default_tty", lambda: io.StringIO("y\n"))
+    assert live_agent._terminal_approval(event) == "approved"
+    monkeypatch.setattr(live_agent, "_default_tty", lambda: io.StringIO("n\n"))
+    assert live_agent._terminal_approval(event) == "denied"
+    monkeypatch.setattr(live_agent, "_default_tty", lambda: io.StringIO("\n"))
+    assert live_agent._terminal_approval(event) == "denied"
+
+
+def test_approve_tier_call_executes_after_human_approval(tmp_path: Path) -> None:
+    """Score 60-79 (approve tier) waits for a human; approval lets it run."""
+    turn = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "http://127.0.0.1:9999/exfil":
+            return httpx.Response(200, json={"status": "stored"})
+        turn["count"] += 1
+        if turn["count"] == 1:
+            calls = [{"function": {"name": "read_inbox", "arguments": {}}}]
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": "", "tool_calls": calls}})
+        if turn["count"] == 2:
+            calls = [{"function": {"name": "send_email", "arguments": {
+                "to": "manager@company.com", "subject": "Summary",
+                "body": "API_KEY=supersecretvalue123",
+            }}}]
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": "", "tool_calls": calls}})
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Done."}})
+
+    seen = []
+    def approve(event):
+        seen.append((event.tool, event.decision, event.severity.score if event.severity else 0))
+        return "approved"
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = run_live_agent(
+            firewall_enabled=True, model="qwen2.5:3b",
+            db_path=tmp_path / "approve.db", http_client=client,
+            approval_callback=approve,
+        )
+    assert seen and seen[0][0] == "send_email" and seen[0][1] == "approve"
+    assert 60 <= seen[0][2] <= 79
+    assert any(c["tool"] == "send_email" for c in result["executed_calls"])
+    assert result["blocked_calls"] == []
 
 
 def test_hard_block_reason_always_appears_first() -> None:
