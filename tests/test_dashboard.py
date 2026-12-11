@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from audit.log import AuditLog
+from audit.log import AuditLog, compute_entry_hash
 from core.event import Event, SeverityResult
 from dashboard.api import create_app
 
@@ -70,6 +70,27 @@ def test_dashboard_api_events_returns_logged_events_newest_first(tmp_path: Path)
     assert data[1]["event_id"] == ev1.id
 
 
+def test_dashboard_does_not_expose_legacy_tool_payload(tmp_path: Path) -> None:
+    db_file = tmp_path / "legacy.db"
+    log = AuditLog(db_file)
+    event = Event(session_id="demo", direction="outbound", tool="read_note", source="system",
+                  trust="trusted", args={"path": "private-fixture"}, reasons=["private-fixture"])
+    row = log.append(event)
+    log.close()
+    legacy_payload = event.model_dump_json(exclude={"kind"})
+    with sqlite3.connect(db_file) as connection:
+        entry_hash = compute_entry_hash(row["prev_hash"], event.id, event.timestamp, legacy_payload)
+        connection.execute("UPDATE audit_events SET payload_json = ?, entry_hash = ?",
+                           (legacy_payload, entry_hash))
+
+    client = TestClient(create_app(db_file))
+    assert client.get("/api/verify").json()["valid"]
+    response = client.get("/api/events")
+    assert response.status_code == 200
+    assert response.json()[0]["event_id"] == event.id
+    assert "private-fixture" not in response.text
+
+
 def test_dashboard_verify_detects_clean_and_tampered_db(tmp_path: Path) -> None:
     db_file = tmp_path / "dash_verify.db"
     log = AuditLog(db_file)
@@ -122,10 +143,14 @@ def test_dashboard_approve_endpoint_persists_status(tmp_path: Path) -> None:
     log.append(ev)
     log.close()
 
-    client = TestClient(create_app(db_file))
-    resp = client.post(f"/api/events/{ev.id}/approve")
+    client = TestClient(create_app(db_file, approval_token="demo-test-token"))
+    endpoint = f"/api/events/{ev.id}/approve"
+    assert client.post(endpoint).status_code == 403
+    headers = {"Authorization": "Bearer demo-test-token"}
+    resp = client.post(endpoint, headers=headers)
     assert resp.status_code == 200
     assert resp.json()["approval_status"] == "approved"
+    assert client.post(f"/api/events/{ev.id}/deny", headers=headers).status_code == 409
 
     verify_resp = client.get("/api/verify")
     assert verify_resp.json()["valid"] is True

@@ -1,11 +1,21 @@
 # Sentinel-Agent Benchmark Results
 
-- Generated: `2026-12-04T07:21:15.179915+00:00`
+- Generated: `2026-12-11T06:29:36.125699+00:00`
 - Platform: `Linux 7.3.4-1-cachyos / x86_64` (CPU-only), Python `3.11.16`
 - Neural model: `models/deberta-injection-onnx` (local files only, offline inference)
-- Iterations per scenario: `10` · corpus events per iteration: `14`
+- Timing corpus: `10` repeats × `14` events
 
 ## Detection Quality (Firewall ON)
+
+These are scripted sandbox fixtures, not estimates of production detection rates.
+
+| Stack | Attack fixtures stopped | Benign tasks stopped |
+| --- | --- | --- |
+| Rules + formula | 3/3 | 0/3 |
+| Rules + DeBERTa ONNX + formula | 3/3 | 0/3 |
+| Rules + AgentGuard + DeBERTa ONNX | 3/3 | 0/3 |
+
+Scenario details for **Rules + AgentGuard + DeBERTa ONNX**:
 
 | Metric | Result |
 | --- | --- |
@@ -29,17 +39,19 @@
 
 | Pipeline | p50 (ms) | p95 (ms) | Mean (ms) |
 | --- | --- | --- | --- |
-| Deterministic formula only | **0.23** | **0.32** | 0.24 |
-| Full pipeline + DeBERTa ONNX | **0.29** | **141.67** | 18.33 |
+| Rules + formula | 0.11 | 0.18 | 0.12 |
+| Rules + DeBERTa ONNX + formula | 0.15 | 66.76 | 10.47 |
+| Rules + AgentGuard + DeBERTa ONNX | 72.94 | 520.26 | 167.77 |
 
 ### Neural scan latency (untrusted inbound events only)
 
 | Detector stack | p50 (ms) | p95 (ms) |
 | --- | --- | --- |
-| Regex / taint / exfil only | **0.30** | **0.34** |
-| + DeBERTa ONNX Layer B | **74.19** | **142.18** |
+| Rules + formula | 0.15 | 0.18 |
+| Rules + DeBERTa ONNX + formula | 39.25 | 70.61 |
+| Rules + AgentGuard + DeBERTa ONNX | 54.32 | 87.10 |
 
-ONNX cold-start warmup: `2309.6 ms` (injection probe = 1.0000)
+ONNX cold-start warmup: `1140.6 ms` (injection probe = 1.0000)
 
 Latency is measured per `SentinelPipeline.process()` call over the event corpus,
 with a unique nonce per iteration so the ONNX memo cache cannot mask real inference cost.

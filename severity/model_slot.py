@@ -57,7 +57,7 @@ class FormulaSeverityModel(SeverityModel):
 
         hard_blocked = any(f.hard_block for f in event.findings)
         if hard_blocked:
-            floored = max(computed_score, self.config.hard_floor_score)
+            floored = max(computed_score, self.config.hard_floor_score, self.config.thresholds.block_min)
             if floored > computed_score:
                 reasons.append(
                     f"Hard-floor override applied (raw={computed_score} -> {floored}) due to critical rule violation."

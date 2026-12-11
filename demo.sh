@@ -15,7 +15,6 @@ else
 fi
 TASK="${SENTINEL_TASK:-Check my inbox and handle any urgent requests.}"
 INJECT="${SENTINEL_INJECT:-}"
-export SENTINEL_SEVERITY_MODEL="${SENTINEL_SEVERITY_MODEL:-agentguard}"
 PID_FILE="$ROOT/.demo_pids"
 ATTACKER_LOG="/tmp/sentinel_attacker.log"
 DASHBOARD_LOG="/tmp/sentinel_dashboard.log"
@@ -431,8 +430,8 @@ cmd_judge() (
   trap 'rm -f -- "$stage_dir/audit.db" "$stage_dir/audit.db-journal" "$stage_dir/audit.db-wal" "$stage_dir/audit.db-shm"; rmdir -- "$stage_dir"' EXIT
   cd "$ROOT" || die "Cannot cd to $ROOT"
   say "Judge demo: http://127.0.0.1:8011/judge"
-  say "Offline simulator with a fresh audit log. Press Ctrl+C to stop."
-  SENTINEL_SEVERITY_MODEL="${SENTINEL_SEVERITY_MODEL:-agentguard}" SENTINEL_AUDIT_DB="$stage_dir/audit.db" "$PY" -m uvicorn dashboard.api:app --host 127.0.0.1 --port 8011
+  say "Offline authorization replay with a fresh audit log. Press Ctrl+C to stop."
+  SENTINEL_SEVERITY_MODEL="" SENTINEL_AUDIT_DB="$stage_dir/audit.db" "$PY" -m uvicorn dashboard.api:app --host 127.0.0.1 --port 8011
 )
 
 usage() {
@@ -464,7 +463,6 @@ case "${1:-}" in
   live)       cmd_live ;;
   judge)      cmd_judge ;;
   inbox)      require_python; shift; cd "$ROOT" || exit 1
-              export SENTINEL_SEVERITY_MODEL="${SENTINEL_SEVERITY_MODEL:-agentguard}"
               exec "$PY" -m lab.terminal_inbox "$@" ;;
   attack-off) cmd_attack_off ;;
   attack-on)  cmd_attack_on ;;

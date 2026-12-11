@@ -8,7 +8,10 @@ from pathlib import Path
 import pytest
 
 from adapters.python_tools import FirewallAdapter, FirewallBlockedError
+from core.event import Event, Finding
 from core.pipeline import SentinelPipeline
+from policy.engine import decide
+from severity.scorer import score_event
 
 
 def test_detectors_strict_ast_import_isolation() -> None:
@@ -94,6 +97,28 @@ def test_adapter_enabled_allows_benign_tool_and_logs(tmp_path: Path) -> None:
     rows = pipeline.audit_log.get_all()
     assert len(rows) == 2
     assert all(r["decision"] == "allow" for r in rows)
+    decision, result = rows
+    assert result["payload"]["kind"] == "result"
+    assert result["payload"]["related_event_id"] == decision["event_id"]
+
+
+def test_audit_distinguishes_tool_exception_from_success(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    adapter = FirewallAdapter(pipeline)
+
+    @adapter.guard("read_note")
+    def read_note() -> str:
+        raise RuntimeError("Private error message")
+
+    try:
+        with pytest.raises(RuntimeError, match="Private error message"):
+            read_note()
+        decision, failure = pipeline.audit_log.get_all()
+        assert failure["payload"]["kind"] == "execution_error"
+        assert failure["payload"]["related_event_id"] == decision["event_id"]
+        assert "Private error message" not in failure["payload_json"]
+    finally:
+        pipeline.audit_log.close()
 
 
 def test_adapter_preserves_positional_and_variadic_arguments(tmp_path: Path) -> None:
@@ -114,5 +139,100 @@ def test_adapter_preserves_positional_and_variadic_arguments(tmp_path: Path) -> 
             "outbound",
             "inbound",
         ]
+    finally:
+        pipeline.audit_log.close()
+
+
+def test_hard_denial_is_independent_of_policy_threshold(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    pipeline.config.thresholds.approve_max = 94
+    pipeline.config.thresholds.block_min = 95
+    finding = Finding(detector="rules", rule_id="denied_tool", severity_hint="Critical",
+                      confidence=1, hard_block=True, reason="Tool disabled by policy.")
+    event = Event(session_id="review", direction="outbound", tool="preview",
+                  source="system", trust="trusted", findings=[finding])
+    try:
+        severity = score_event(event, pipeline.config)
+        assert decide(event.model_copy(update={"severity": severity}), pipeline.config)[0] == "block"
+        assert severity.score >= 95
+    finally:
+        pipeline.audit_log.close()
+
+
+def test_exact_user_grant_limits_calls_to_registered_arguments(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    allowed_calls = {"read_note": {"path": "status.txt"}}
+    adapter = FirewallAdapter(pipeline, allowed_calls=allowed_calls)
+    called = []
+
+    @adapter.guard("read_note")
+    def read_note(path: str) -> str:
+        called.append(path)
+        return "Test note"
+
+    try:
+        with pytest.raises(FirewallBlockedError):
+            read_note("roadmap.txt")
+        assert read_note("status.txt") == "Test note"
+        assert called == ["status.txt"]
+    finally:
+        pipeline.audit_log.close()
+
+
+def test_scoped_grant_does_not_cover_arguments_changed_by_redaction(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    pipeline.config.tool_impacts["preview"] = 1.0
+    preview_text = "Support contact: guest@example.invalid"
+    adapter = FirewallAdapter(pipeline, allowed_calls={"preview": {"text": preview_text}})
+    seen = []
+
+    @adapter.guard("preview")
+    def preview(text):
+        seen.append(text)
+        return text
+
+    try:
+        with pytest.raises(FirewallBlockedError):
+            preview(preview_text)
+        assert seen == []
+        assert pipeline.audit_log.get_all()[0]["decision"] == "block"
+    finally:
+        pipeline.audit_log.close()
+
+
+@pytest.mark.parametrize("status", ["approved", "denied"])
+def test_review_controls_dispatch_and_links_to_decision(tmp_path: Path, status) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    pipeline.config.tool_impacts["preview"] = 0.5
+    pipeline.config.thresholds.allow_max = 5
+    pipeline.config.thresholds.redact_max = 10
+    executed = []
+
+    def review(event):
+        assert not executed
+        assert pipeline.audit_log.get_by_id(event.id)["approval_status"] == "pending"
+        return status
+
+    adapter = FirewallAdapter(pipeline, approval_callback=review, approval_actor="local reviewer")
+
+    @adapter.guard("preview")
+    def preview():
+        executed.append(True)
+        return "Preview"
+
+    try:
+        if status == "approved":
+            assert preview() == "Preview"
+            assert executed == [True]
+        else:
+            with pytest.raises(FirewallBlockedError):
+                preview()
+            assert not executed
+        decision, resolution, *outcomes = pipeline.audit_log.get_all()
+        assert resolution["payload"]["actor"] == "local reviewer"
+        assert resolution["payload"]["related_event_id"] == decision["event_id"]
+        assert decision["approval_status"] == status
+        assert len(outcomes) == (1 if status == "approved" else 0)
+        assert pipeline.audit_log.verify() == (True, None)
     finally:
         pipeline.audit_log.close()

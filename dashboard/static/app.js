@@ -327,6 +327,7 @@ function renderAudit(events) {
   auditList.innerHTML = events
     .map((event) => {
       const reasons = eventReasons(event);
+      const payload = event.payload || {};
       const reasonsHtml = reasons.length
         ? `<ul class="audit-reasons">${reasons
             .map((reason) => `<li>${escapeHtml(reason)}</li>`)
@@ -334,6 +335,15 @@ function renderAudit(events) {
         : "";
       const label = String(event.label || "Low").toLowerCase();
       const decision = String(event.decision || "allow").toLowerCase();
+      let badge = decision;
+      let badgeClass = decision;
+      if (payload.kind === "approval") {
+        badge = payload.resolution;
+        badgeClass = payload.resolution === "approved" ? "allow" : "block";
+      } else if (payload.kind === "execution_error") {
+        badge = "tool error";
+        badgeClass = "block";
+      }
       const needsApproval =
         decision === "approve" && event.approval_status === "pending";
       const approval = needsApproval
@@ -354,18 +364,20 @@ function renderAudit(events) {
         <article class="audit-event">
           <div class="audit-top">
             <span class="audit-tool">${escapeHtml(event.tool)}</span>
-            <span class="decision-chip ${escapeHtml(decision)}">${escapeHtml(
-        decision
+            <span class="decision-chip ${escapeHtml(badgeClass)}">${escapeHtml(
+        badge
       )}</span>
             <span class="sev-badge ${escapeHtml(label)}">${escapeHtml(
         event.label
       )} · ${escapeHtml(event.score)}</span>
           </div>
           <div class="audit-meta">
-            #${escapeHtml(event.seq)} · ${escapeHtml(event.direction)} ·
+            #${escapeHtml(event.seq)} · ${escapeHtml(payload.kind || event.direction)} ·
             ${escapeHtml(event.session_id)} ·
             ${escapeHtml(new Date(event.timestamp).toLocaleTimeString())}
           </div>
+          ${payload.actor ? `<div class="audit-meta">Reviewer: ${escapeHtml(payload.actor)}</div>` : ""}
+          ${payload.related_event_id ? `<div class="audit-meta">Related call: ${escapeHtml(payload.related_event_id)}</div>` : ""}
           ${reasonsHtml}
           ${approval}
         </article>
@@ -396,9 +408,11 @@ async function refreshAudit() {
 
 async function handleApproval(eventId, action) {
   try {
+    const token = window.prompt("Enter the local approval operator token.");
+    if (!token) return;
     const response = await fetch(
       `/api/events/${encodeURIComponent(eventId)}/${action}`,
-      { method: "POST" }
+      { method: "POST", headers: { Authorization: `Bearer ${token}` } }
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     await refreshAudit();

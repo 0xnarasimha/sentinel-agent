@@ -40,6 +40,12 @@ class Event(BaseModel):
     content: str = ""
     source: Literal["user", "email", "web", "file", "shell", "system"]
     trust: Literal["trusted", "untrusted"]
+    user_authorized: bool | None = None
+    kind: Literal["decision", "result", "execution_error", "approval"] = "decision"
+    related_event_id: str | None = None
+    actor: str | None = None
+    resolution: Literal["approved", "denied"] | None = None
+    enforced: bool | None = None
     normalized_text: str = ""
     decoded_artifacts: list[str] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)

@@ -59,6 +59,8 @@ def _redact_obj(obj: Any, config: FirewallConfig) -> Any:
 
 def decide(event: Event, config: FirewallConfig) -> tuple[str, dict[str, Any]]:
     """Map an Event's severity score to a policy decision and sanitized args copy."""
+    if any(finding.hard_block for finding in event.findings):
+        return "block", {}
     if event.severity is None:
         raise ValueError("Event must have severity scored before policy decision.")
 

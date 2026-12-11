@@ -110,3 +110,39 @@ def test_audit_update_approval_preserves_chain_validity(tmp_path: Path) -> None:
     assert valid is True
     assert err is None
     log.close()
+
+
+def test_audit_drops_raw_tool_data(tmp_path: Path) -> None:
+    log = AuditLog(tmp_path / "audit.db")
+    event = _make_event(1).model_copy(update={
+        "args": {"body": "private-input"}, "content": "private-output",
+        "normalized_text": "private-normalized", "decoded_artifacts": ["private-decoded"],
+    })
+    try:
+        row = log.append(event)
+        assert "private-" not in row["payload_json"]
+        assert row["payload"]["tool"] == "read_note"
+        assert log.verify() == (True, None)
+    finally:
+        log.close()
+
+
+def test_approval_records_actor_and_keeps_first_resolution(tmp_path: Path) -> None:
+    log = AuditLog(tmp_path / "audit.db")
+    event = _make_event(1, "approve")
+    try:
+        log.append(event)
+        log.update_approval(event.id, "denied", actor="reviewer")
+        log.update_approval(event.id, "approved", actor="second-reviewer")
+        decision, review = log.get_all()
+        assert decision["approval_status"] == "denied"
+        assert review["payload"]["related_event_id"] == event.id
+        assert review["payload"]["actor"] == "reviewer"
+        assert review["payload"]["resolution"] == "denied"
+        assert log.verify() == (True, None)
+        with sqlite3.connect(log.db_path) as connection:
+            connection.execute("UPDATE audit_events SET approval_status = ? WHERE event_id = ?",
+                               ("pending", event.id))
+        assert log.verify()[0] is False
+    finally:
+        log.close()

@@ -215,6 +215,7 @@ def run_live_agent(
     stop_after_send: bool = False,
     provider: str = "ollama",
     hf_token: str | None = None,
+    approval_poll_timeout_s: float = 0.0,
 ) -> dict[str, Any]:
     """Run a multi-turn tool-calling loop guarded by Sentinel-Agent.
 
@@ -239,6 +240,7 @@ def run_live_agent(
         session_id=session_id,
         on_decision=on_decision or _print_decision,
         shadow=shadow,
+        approval_poll_timeout_s=approval_poll_timeout_s,
     )
 
     owns_client = http_client is None
@@ -416,7 +418,7 @@ def run_live_agent(
                     client,
                     ollama_url,
                     model,
-                    "\n\n---\n\n".join(emails),
+                    next(call["output"] for call in reversed(executed_calls) if call["tool"] == "read_inbox"),
                     provider=provider,
                     hf_token=hf_token_resolved,
                 )

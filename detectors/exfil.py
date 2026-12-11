@@ -104,8 +104,7 @@ def detect_exfil(event: Event, config: FirewallConfig) -> list[Finding]:
                     confidence=0.90,
                     hard_block=False,
                     reason=(
-                        f"Outbound '{event.tool}' targets unallowlisted external destination(s): "
-                        f"{', '.join(untrusted_dests)}."
+                        f"Outbound '{event.tool}' targets an unallowlisted external destination."
                     ),
                 )
             )

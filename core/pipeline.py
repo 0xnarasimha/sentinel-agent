@@ -8,7 +8,7 @@ from typing import Any
 
 from audit.log import AuditLog
 from core.config import FirewallConfig, load_config
-from core.event import Event
+from core.event import Event, Finding
 from core.normalizer import normalize_event
 from detectors.exfil import detect_exfil
 from detectors.injection import detect_injection
@@ -56,7 +56,7 @@ class SentinelPipeline:
         """Run the full firewall pipeline on an Event and return (final_event, effective_args)."""
         normalized = normalize_event(event)
 
-        findings = []
+        findings = list(normalized.findings)
         findings.extend(detect_rules(normalized, self.config))
         findings.extend(detect_injection(normalized, self.config, use_onnx=self.use_onnx))
         findings.extend(self.taint_tracker.detect_taint(normalized))
@@ -67,6 +67,18 @@ class SentinelPipeline:
         scored = enriched.model_copy(update={"severity": severity})
 
         decision, effective_args = decide(scored, self.config)
+        if decision == "redact" and scored.user_authorized is True and effective_args != scored.args:
+            # The host granted the original arguments. Redaction can change
+            # their meaning, so the changed action requires a new grant.
+            findings.append(Finding(
+                detector="authorization", rule_id="grant_arguments_changed", severity_hint="Critical",
+                confidence=1.0, hard_block=True,
+                reason="Redaction would change the arguments in the trusted user grant.",
+            ))
+            severity = score_event(enriched, self.config)
+            scored = enriched.model_copy(update={"severity": severity})
+            decision, effective_args = decide(scored, self.config)
+
         final_event = scored.model_copy(
             update={
                 "decision": decision,

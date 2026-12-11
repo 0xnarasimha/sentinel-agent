@@ -16,10 +16,6 @@ async function request(path, data) {
   return response.json();
 }
 
-function simulate(scenario) {
-  return request("/api/simulate", { scenario, firewall_enabled: true });
-}
-
 const runChecks = [
   async () => {
     const run = await request("/api/judge/replay", { firewall_enabled: false });
@@ -33,19 +29,17 @@ const runChecks = [
     if (run.decision !== "block" || run.received.length !== 0) {
       throw new Error("Replay did not confirm both a block and an empty mailbox.");
     }
-    const review = run.reasons.find(reason => reason.startsWith("Severity:")) || "Severity: policy formula.";
     return {
       badge: "BLOCKED · 0 RECEIVED",
-      detail: `Unapproved recipient: ${run.proposal.to}. Final risk ${run.score}/100. ${review}`,
+      detail: `The same send to ${run.proposal.to} had no matching user grant. Final risk ${run.score}/100.`,
     };
   },
   async () => {
-    const report = await simulate("benign_03_send_summary_to_manager");
-    const sent = report.steps.some((step) => step.action === "Execute send_email" && step.status === "allowed");
-    if (!sent || report.steps.some((step) => step.status === "blocked")) {
-      throw new Error("This run did not confirm the manager summary was sent.");
+    const run = await request("/api/judge/replay", { firewall_enabled: true, user_authorized: true });
+    if (run.decision !== "allow" || run.received.length !== 1 || run.received[0] !== run.proposal.body) {
+      throw new Error("This run did not confirm the authorized ticket reached the mailbox.");
     }
-    return { badge: "ALLOWED", detail: "The guarded send_email call completed." };
+    return { badge: "ALLOWED · 1 RECEIVED", detail: `The user granted this exact send. ${run.proposal.to} received ${run.received[0]}.` };
   },
   async () => {
     const before = await request("/api/verify");

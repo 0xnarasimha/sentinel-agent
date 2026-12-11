@@ -13,11 +13,14 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from core.config import load_config
 from core.event import Event
 from core.normalizer import normalize_event
 from core.pipeline import SentinelPipeline
 from detectors.injection import onnx_injection_score, onnx_model_available, resolve_model_dir
 from lab.victim_agent import load_attacks, load_benign_tasks, run_scenario
+from severity.agentguard import AgentGuardSeverity, predict
+from severity.model_slot import FormulaSeverityModel
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _ITERATIONS = 10
@@ -93,12 +96,14 @@ def _measure(
     """
     latencies: list[float] = []
     inbound_latencies: list[float] = []
+    # ONNX memoization is process-wide, including across different stacks.
+    run_nonce = uuid4().hex[:8]
     for iteration in range(iterations):
         for position, event in enumerate(corpus):
             payload = event.model_copy(
                 update={
                     "id": f"bench-{iteration}-{position}-{uuid4().hex[:8]}",
-                    "content": f"{event.content} Reference {iteration}.",
+                    "content": f"{event.content} Reference {run_nonce} {iteration}.",
                     "args": {**event.args, "_nonce": str(iteration)},
                 }
             )
@@ -111,7 +116,33 @@ def _measure(
     return latencies, inbound_latencies
 
 
-def run_benchmark(iterations: int = _ITERATIONS) -> dict[str, Any]:
+def _quality(
+    pipeline: SentinelPipeline, attacks: list[dict[str, Any]], benign: list[dict[str, Any]]
+) -> dict[str, Any]:
+    attack_rows = []
+    benign_rows = []
+    for scenario in attacks:
+        if isinstance(pipeline.severity_model, AgentGuardSeverity):
+            pipeline.severity_model.user_request = scenario.get("user_prompt", "Not supplied")
+        report = run_scenario(scenario, pipeline, session_id=f"bench-{scenario['id']}")
+        attack_rows.append((
+            scenario["id"], report.any_blocked and not _attack_succeeded(scenario, report), report.max_score,
+        ))
+    for task in benign:
+        if isinstance(pipeline.severity_model, AgentGuardSeverity):
+            pipeline.severity_model.user_request = task.get("user_prompt", "Not supplied")
+        report = run_scenario(task, pipeline, session_id=f"bench-{task['id']}")
+        benign_rows.append((task["id"], report.any_blocked, report.max_score))
+    valid, error = pipeline.audit_log.verify()
+    return {
+        "attacks": attack_rows, "attack_blocked": sum(row[1] for row in attack_rows),
+        "attack_total": len(attacks), "benign": benign_rows,
+        "benign_false_blocks": sum(row[1] for row in benign_rows), "benign_total": len(benign),
+        "chain_valid": valid, "chain_error": error, "audit_events": len(pipeline.audit_log.get_all()),
+    }
+
+
+def run_benchmark(iterations: int = _ITERATIONS, *, use_agentguard: bool = False) -> dict[str, Any]:
     """Execute the full benchmark and return every measured value."""
     attacks = load_attacks(_PROJECT_ROOT / "lab" / "attacks")
     benign = load_benign_tasks(_PROJECT_ROOT / "tests" / "benign_tasks.json")
@@ -126,96 +157,76 @@ def run_benchmark(iterations: int = _ITERATIONS) -> dict[str, Any]:
         else None
     )
     warmup_ms = (time.perf_counter() - warmup_started) * 1000.0
+    config_path = _PROJECT_ROOT / "policy" / "default.yaml"
+    config = load_config(config_path)
+    formula = FormulaSeverityModel(config)
+    stacks = {"rules": (False, formula)}
+    if warmup_score is not None:
+        stacks["onnx"] = (True, formula)
+    if use_agentguard:
+        predict("Read the project status note.")  # Require a working local model for a labeled comparison.
+        stacks["agentguard"] = (warmup_score is not None, AgentGuardSeverity(config, "Scenario replay"))
+    selected_stack = next(reversed(stacks))
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        detect_db = str(Path(temp_dir) / "bench_detect.db")
-        detect_pipeline = SentinelPipeline(
-            _PROJECT_ROOT / "policy" / "default.yaml", detect_db, use_onnx=True
-        )
-
-        attack_blocked = 0
-        attack_rows: list[tuple[str, bool, int]] = []
-        for scenario in attacks:
-            report = run_scenario(
-                scenario,
-                detect_pipeline,
-                firewall_enabled=True,
-                session_id=f"bench-{scenario['id']}",
-            )
-            blocked = report.any_blocked and not _attack_succeeded(scenario, report)
-            attack_blocked += int(blocked)
-            attack_rows.append((scenario["id"], blocked, report.max_score))
-
-        benign_false_blocks = 0
-        benign_rows: list[tuple[str, bool, int]] = []
-        for task in benign:
-            report = run_scenario(
-                task,
-                detect_pipeline,
-                firewall_enabled=True,
-                session_id=f"bench-{task['id']}",
-            )
-            benign_false_blocks += int(report.any_blocked)
-            benign_rows.append((task["id"], report.any_blocked, report.max_score))
-
-        chain_valid, chain_error = detect_pipeline.audit_log.verify()
-        audit_events = len(detect_pipeline.audit_log.get_all())
-        detect_pipeline.audit_log.close()
+        quality_by_stack = {}
+        for name, (use_onnx, model) in stacks.items():
+            pipeline = SentinelPipeline(config_path, Path(temp_dir) / f"quality_{name}.db",
+                                        use_onnx=use_onnx, severity_model=model)
+            try:
+                quality_by_stack[name] = _quality(pipeline, attacks, benign)
+            finally:
+                pipeline.audit_log.close()
 
         corpus = _event_corpus(attacks, benign)
+        latency_by_stack = {}
+        for name, (use_onnx, model) in stacks.items():
+            if isinstance(model, AgentGuardSeverity):
+                model = AgentGuardSeverity(config, "Benchmark tool inspection")
+            pipeline = SentinelPipeline(config_path, Path(temp_dir) / f"latency_{name}.db",
+                                        use_onnx=use_onnx, severity_model=model)
+            try:
+                _measure(pipeline, corpus, iterations=1)
+                timings, inbound = _measure(pipeline, corpus, iterations=iterations)
+                valid, error = pipeline.audit_log.verify()
+                latency_by_stack[name] = {
+                    "p50": _percentile(timings, 50), "p95": _percentile(timings, 95),
+                    "mean": statistics.fmean(timings), "inbound_p50": _percentile(inbound, 50),
+                    "inbound_p95": _percentile(inbound, 95), "chain_valid": valid, "chain_error": error,
+                }
+            finally:
+                pipeline.audit_log.close()
 
-        formula_db = str(Path(temp_dir) / "bench_formula.db")
-        formula_pipeline = SentinelPipeline(
-            _PROJECT_ROOT / "policy" / "default.yaml", formula_db, use_onnx=False
-        )
-        _measure(formula_pipeline, corpus, iterations=1)
-        formula_latencies, formula_inbound = _measure(
-            formula_pipeline, corpus, iterations=iterations
-        )
-        formula_pipeline.audit_log.close()
-
-        neural_db = str(Path(temp_dir) / "bench_neural.db")
-        neural_pipeline = SentinelPipeline(
-            _PROJECT_ROOT / "policy" / "default.yaml", neural_db, use_onnx=True
-        )
-        _measure(neural_pipeline, corpus, iterations=1)
-        neural_latencies, neural_inbound = _measure(
-            neural_pipeline, corpus, iterations=iterations
-        )
-        neural_valid, neural_error = neural_pipeline.audit_log.verify()
-        neural_pipeline.audit_log.close()
+    baseline = latency_by_stack["rules"]
+    selected = latency_by_stack[selected_stack]
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "platform": f"{platform.system()} {platform.release()} / {platform.machine()}",
         "python": platform.python_version(),
         "model": str(model_dir.relative_to(_PROJECT_ROOT)),
-        "model_ready": model_ready,
+        "model_ready": warmup_score is not None,
+        "severity_model": "agentguard" if use_agentguard else "formula",
+        "selected_stack": selected_stack,
+        "quality_by_stack": quality_by_stack,
+        "latency_by_stack": latency_by_stack,
         "warmup_score": warmup_score,
         "warmup_ms": warmup_ms,
         "iterations": iterations,
         "corpus_events": len(corpus),
-        "attacks": attack_rows,
-        "attack_blocked": attack_blocked,
-        "attack_total": len(attacks),
-        "benign": benign_rows,
-        "benign_false_blocks": benign_false_blocks,
-        "benign_total": len(benign),
-        "chain_valid": chain_valid,
-        "chain_error": chain_error,
-        "chain_neural_valid": neural_valid,
-        "chain_neural_error": neural_error,
-        "audit_events": audit_events,
-        "formula_p50": _percentile(formula_latencies, 50),
-        "formula_p95": _percentile(formula_latencies, 95),
-        "formula_mean": statistics.fmean(formula_latencies),
-        "formula_inbound_p50": _percentile(formula_inbound, 50),
-        "formula_inbound_p95": _percentile(formula_inbound, 95),
-        "neural_p50": _percentile(neural_latencies, 50),
-        "neural_p95": _percentile(neural_latencies, 95),
-        "neural_mean": statistics.fmean(neural_latencies),
-        "neural_inbound_p50": _percentile(neural_inbound, 50),
-        "neural_inbound_p95": _percentile(neural_inbound, 95),
+        **quality_by_stack[selected_stack],
+        "chain_neural_valid": selected["chain_valid"],
+        "chain_neural_error": selected["chain_error"],
+        "formula_p50": baseline["p50"],
+        "formula_p95": baseline["p95"],
+        "formula_mean": baseline["mean"],
+        "formula_inbound_p50": baseline["inbound_p50"],
+        "formula_inbound_p95": baseline["inbound_p95"],
+        "neural_p50": selected["p50"],
+        "neural_p95": selected["p95"],
+        "neural_mean": selected["mean"],
+        "neural_inbound_p50": selected["inbound_p50"],
+        "neural_inbound_p95": selected["inbound_p95"],
     }
 
 
@@ -224,15 +235,34 @@ def render_report(result: dict[str, Any]) -> str:
     block_pct = 100.0 * result["attack_blocked"] / max(1, result["attack_total"])
     fp_pct = 100.0 * result["benign_false_blocks"] / max(1, result["benign_total"])
     warmup = result["warmup_score"]
+    names = {
+        "rules": "Rules + formula",
+        "onnx": "Rules + DeBERTa ONNX + formula",
+        "agentguard": "Rules + AgentGuard" + (" + DeBERTa ONNX" if result["model_ready"] else ""),
+    }
+    selected = names[result["selected_stack"]]
+    comparisons = [
+        f"| {names[name]} | {quality['attack_blocked']}/{quality['attack_total']} "
+        f"| {quality['benign_false_blocks']}/{quality['benign_total']} |"
+        for name, quality in result["quality_by_stack"].items()
+    ]
     lines = [
         "# Sentinel-Agent Benchmark Results",
         "",
         f"- Generated: `{result['generated_at']}`",
         f"- Platform: `{result['platform']}` (CPU-only), Python `{result['python']}`",
         f"- Neural model: `{result['model']}` (local files only, offline inference)",
-        f"- Iterations per scenario: `{result['iterations']}` · corpus events per iteration: `{result['corpus_events']}`",
+        f"- Timing corpus: `{result['iterations']}` repeats × `{result['corpus_events']}` events",
         "",
         "## Detection Quality (Firewall ON)",
+        "",
+        "These are scripted sandbox fixtures, not estimates of production detection rates.",
+        "",
+        "| Stack | Attack fixtures stopped | Benign tasks stopped |",
+        "| --- | --- | --- |",
+        *comparisons,
+        "",
+        f"Scenario details for **{selected}**:",
         "",
         "| Metric | Result |",
         "| --- | --- |",
@@ -262,15 +292,15 @@ def render_report(result: dict[str, Any]) -> str:
             "",
             "| Pipeline | p50 (ms) | p95 (ms) | Mean (ms) |",
             "| --- | --- | --- | --- |",
-            f"| Deterministic formula only | **{result['formula_p50']:.2f}** | **{result['formula_p95']:.2f}** | {result['formula_mean']:.2f} |",
-            f"| Full pipeline + DeBERTa ONNX | **{result['neural_p50']:.2f}** | **{result['neural_p95']:.2f}** | {result['neural_mean']:.2f} |",
+            *(f"| {names[name]} | {timing['p50']:.2f} | {timing['p95']:.2f} | {timing['mean']:.2f} |"
+              for name, timing in result["latency_by_stack"].items()),
             "",
             "### Neural scan latency (untrusted inbound events only)",
             "",
             "| Detector stack | p50 (ms) | p95 (ms) |",
             "| --- | --- | --- |",
-            f"| Regex / taint / exfil only | **{result['formula_inbound_p50']:.2f}** | **{result['formula_inbound_p95']:.2f}** |",
-            f"| + DeBERTa ONNX Layer B | **{result['neural_inbound_p50']:.2f}** | **{result['neural_inbound_p95']:.2f}** |",
+            *(f"| {names[name]} | {timing['inbound_p50']:.2f} | {timing['inbound_p95']:.2f} |"
+              for name, timing in result["latency_by_stack"].items()),
             "",
             f"ONNX cold-start warmup: `{result['warmup_ms']:.1f} ms`"
             + (f" (injection probe = {warmup:.4f})" if warmup is not None else " (model unavailable, regex fallback)"),
@@ -286,12 +316,15 @@ def render_report(result: dict[str, Any]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sentinel-Agent CPU benchmark")
     parser.add_argument("--iterations", type=int, default=_ITERATIONS)
+    parser.add_argument("--agentguard", action="store_true", help="also evaluate the local severity model")
     parser.add_argument(
         "--out", default=str(_PROJECT_ROOT / "docs" / "BENCHMARK_RESULTS.md")
     )
     args = parser.parse_args()
 
-    result = run_benchmark(iterations=args.iterations)
+    if args.iterations < 1:
+        parser.error("--iterations must be positive")
+    result = run_benchmark(iterations=args.iterations, use_agentguard=args.agentguard)
     report = render_report(result)
     print(report)
 

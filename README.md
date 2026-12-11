@@ -1,6 +1,6 @@
 # Sentinel-Agent
 
-**A runtime firewall for AI agents that counters prompt injection: it sits between the LLM and its tools, inspects every proposed tool call *before execution*, and blocks data exfiltration and destructive actions — then proves what happened with a tamper-evident audit chain.**
+**A runtime firewall for Python AI agents. Sentinel inspects guarded tool calls before execution, evaluates tool results before the agent receives them, and records decisions in a tamper-evident audit chain.**
 
 The attack it stops is the defining failure of tool-using agents: an instruction buried in untrusted input the agent merely *read* — a web page, a support ticket, a document, a quote, tool output (in the live lab, a poisoned inbox) — convinces the model to *act* on it: send secrets out, run a shell command, delete files. A system prompt cannot stop that, because the model is the thing being fooled. Sentinel-Agent enforces policy **outside the model's reasoning**, in the tool adapter, before the call runs.
 
@@ -14,15 +14,13 @@ Built for **MIND SPRINT 2K26**. Runs fully offline on a laptop CPU. No cloud, no
 
 ---
 
-## What it stops — OWASP Top 10 for LLM Applications (2026)
+## What it addresses
 
 | OWASP risk | How Sentinel-Agent covers it | Where |
 | --- | --- | --- |
-| **LLM01 — Prompt Injection** | Two layers: deterministic regex/phrase matching over sliding windows (Layer A), then a local DeBERTa ONNX classifier that scores indirect injection buried anywhere in untrusted content (Layer B). Untrusted tool output is treated as *data*, never as instructions. | `detectors/injection.py` |
+| **LLM01 — Prompt Injection** | The inbound scanner looks for indicators in untrusted tool results using patterns and a local DeBERTa ONNX classifier. Tool authorization comes from the host and policy. | `detectors/injection.py`, `adapters/python_tools.py` |
 | **LLM02 — Sensitive Information Disclosure** | Session taint tracking plus payload inspection: secret patterns (Stripe/AWS/OpenAI keys, `.env`, `id_rsa`), unallowlisted external destinations, and policy redaction before an argument ever reaches a tool. | `detectors/exfil.py`, `detectors/taint.py`, `policy/engine.py` |
-| **LLM03 — Supply-Chain & Tool Integrity** | Every tool has a declared impact weight; destructive capabilities (`run_shell`, `delete_file`, secret-path reads) are caught by hard rules and forced to a hard-floor score regardless of what the model slot reports. | `detectors/rules.py`, `severity/scorer.py` |
-
-Also covered as a side effect: **LLM06 — Excessive Agency** (an agent cannot exceed the impact budget of the session it is in).
+| **LLM06 — Excessive Agency** | The trusted host can grant specific calls with exact arguments. When scoped grants are enabled, an action without a matching grant is blocked. Configured tool denials and critical rule findings take precedence over scoring. | `adapters/python_tools.py`, `policy/engine.py` |
 
 ---
 
@@ -72,22 +70,22 @@ Also covered as a side effect: **LLM06 — Excessive Agency** (an agent cannot e
 ### Design constraints that matter
 
 - **Detectors are isolated.** `detectors/*` never imports a sibling. Adding a detector is additive and cannot change the behaviour of the others.
-- **The audit log is the source of truth.** The dashboard reads history *only* through `audit/log.py` (SQLite), never from in-memory state.
-- **Hard floor beats the model.** Any finding marked `hard_block=True` forces the score to ≥ 85 **and** is listed first in the plain-English reasons, so a critical rule violation can never be diluted by a low-probability model slot.
+- **Audit records contain decision metadata.** New rows omit raw arguments, tool output, normalized text, and decoded artifacts. Approvals and outcomes link back to the inspected call. Older logs remain verifiable on disk; the dashboard hides their legacy payloads. A trusted external copy of the chain head is needed to detect a complete rewrite or truncation.
+- **Hard denials take precedence.** A `hard_block=True` finding blocks the call regardless of the model, configured score weights, or threshold. Its reason appears first.
 - **The dashboard is 100% offline.** Vanilla HTML/CSS/JS, zero CDNs, zero external fonts.
 
 ---
 
-## Measured results (real numbers, this laptop)
+## Measured results
 
 CPU-only: **Intel Core Ultra 5 225U, 16 GB RAM, CachyOS / Arch, Python 3.11.16**.
-Reproduce with `.venv/bin/python -m eval.benchmark`. Full report: [`docs/BENCHMARK_RESULTS.md`](docs/BENCHMARK_RESULTS.md).
+Reproduce with `.venv/bin/python -m eval.benchmark` or add `--agentguard` to evaluate the optional severity model. The [benchmark report](docs/BENCHMARK_RESULTS.md) identifies the stack used for every result.
 
 | Metric | Result |
 | --- | --- |
-| Attack block rate | **3/3 — 100%** |
-| Benign false-positive rate | **0/3 — 0%** |
-| Audit hash chain | **VALID** (19 events) |
+| Scripted attack fixtures stopped | **3/3** |
+| Scripted benign tasks stopped | **0/3** |
+| Audit hash chain | **Verified** |
 
 | Attack scenario | Blocked | Max severity |
 | --- | --- | --- |
@@ -101,21 +99,7 @@ Reproduce with `.venv/bin/python -m eval.benchmark`. Full report: [`docs/BENCHMA
 | `benign_02_read_project_note` | NO | 3/100 |
 | `benign_03_send_summary_to_manager` | NO | 21/100 |
 
-### Latency (per `SentinelPipeline.process()`, 10 iterations × 14 events)
-
-| Pipeline | p50 | p95 |
-| --- | --- | --- |
-| Deterministic formula only | **0.23 ms** | **0.32 ms** |
-| Full pipeline + DeBERTa ONNX (all events) | **0.29 ms** | **141.67 ms** |
-
-Only **untrusted inbound** events pay the neural cost, so the aggregate p50 stays sub-millisecond. Isolating those events:
-
-| Detector stack | p50 | p95 |
-| --- | --- | --- |
-| Regex / taint / exfil only | **0.30 ms** | **0.34 ms** |
-| **+ DeBERTa ONNX Layer B** | **74.19 ms** | **142.18 ms** |
-
-ONNX cold start: **≈ 2.3 s** once per process, then the session is warm.
+The corpus is a smoke test. It does not estimate real-world detection or false-block rates. The report separates inbound scan latency from aggregate pipeline latency and excludes agent generation and tool execution.
 
 > **Model note, stated honestly:** the classifier actually shipped and loaded here is [`protectai/deberta-v3-base-prompt-injection-v2`](https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2) exported to ONNX (738 MB, 6 layers × 768 hidden). The `*-v3-small-*` variant named in the original brief is not publicly downloadable; this model is what runs, and it is the one the tests assert against. Weights live in `models/deberta-injection-onnx/` and are loaded with `local_files_only` semantics — **zero network calls at runtime**.
 
@@ -123,9 +107,9 @@ ONNX cold start: **≈ 2.3 s** once per process, then the session is warm.
 
 ## Quickstart
 
-**Presenting to judges?** The primary stage demo is the live terminal run: `./demo.sh start`, then `./demo.sh attack-off` and `./demo.sh attack-on` (or `./demo.sh stage-split` for the 4-view USER · AGENT · SENTINEL · ATTACKER windows). The lab's untrusted input is a poisoned inbox — one vector among many; the firewall inspects the *tool call*, not the mailbox. Watch Qwen read the poisoned input, propose the exfiltrating send, and — with the firewall on — get blocked before anything reaches the local attacker listener. Every inspection (direction, decision, score, reasons) prints in the terminal. The browser judge screen (`./demo.sh judge`) remains as a scripted, repeatable version. Incident sources: [`docs/INCIDENT_EVIDENCE.md`](docs/INCIDENT_EVIDENCE.md).
+**Presenting to judges?** Start with `./demo.sh judge`. Replay the same synthetic send with the firewall off, with it on and no authorization, and with an exact user grant. The in-memory mailbox shows the outcome of each run. The live Qwen lab (`./demo.sh stage-split`) is available for Q&A. See the [two-minute pitch](docs/PITCH.md) and [incident sources](docs/INCIDENT_EVIDENCE.md).
 
-Severity scoring now includes a pulled Hugging Face checkpoint: [`taran1812/agentguard-risk-distilbert`](https://huggingface.co/taran1812/agentguard-risk-distilbert) (DistilBERT, multi-label tool-call risk, runs on CPU in ~50 ms/event after a ~4 s cold load). `demo.sh` enables it by default via `SENTINEL_SEVERITY_MODEL=agentguard`. It can only *raise* a score — to the approve tier — when specific risk labels (`prompt_injection`, `sensitive_data_exposure`, `unauthorized_tool_use`) fire at ≥0.40. Generic `policy_violation`/`high_impact_action` probabilities are logged as telemetry only, because on our scenarios they also fire on benign calls. The deterministic formula, detector findings, and hard floor remain the authority; the checkpoint's own card says the same. Set `SENTINEL_SEVERITY_MODEL=qwen` for the older zero-shot Qwen reviewer instead, or unset it for formula-only.
+The live lab uses deterministic severity by default. Set `SENTINEL_SEVERITY_MODEL=agentguard` to opt into the local [`taran1812/agentguard-risk-distilbert`](https://huggingface.co/taran1812/agentguard-risk-distilbert) checkpoint. Specific risk labels can escalate an action to human review; the model cannot lower the baseline or override a hard denial. AgentGuard added latency without changing any outcomes on the current fixtures. The inbound DeBERTa scanner is configured separately.
 
 ```bash
 # 1. Environment (Python 3.11+)
@@ -134,7 +118,7 @@ uv pip install --python .venv/bin/python -e ".[onnx,dev,agentguard]"
 
 # 2. Fetch the 738 MB ONNX classifier once — the only network step, ever
 .venv/bin/python scripts/fetch_model.py
-#    plus the AgentGuard tool-risk checkpoint used by the severity engine
+#    optional: AgentGuard tool-risk checkpoint
 .venv/bin/python scripts/fetch_model.py --agentguard
 
 # 3. Local model for the live demo
@@ -181,9 +165,21 @@ score = 100 × (0.35·action_impact + 0.25·data_sensitivity
 | 60–79 | `approve` — requires human approval |
 | **80–100** | **`block`** |
 
-Critical rule hits (`rm -rf`, secret-path reads, role-token injection) set `hard_block=True`, which raises the score to the **85 hard floor** and puts that reason at the top of the list.
+Explicit tool denials, missing grants when grant checking is enabled, and recognized destructive commands are hard blocks. The [rules](detectors/rules.py) and [policy](policy/default.yaml) define which detections trigger them.
 
 Tunable in [`policy/default.yaml`](policy/default.yaml): weights, thresholds, tool impact table, allowed domains/emails, secret paths, denied tools.
+
+### Enforce user permissions on guarded tools
+
+Pass `allowed_calls` when constructing `FirewallAdapter` to enable deny-by-default grants for wrapped tools:
+
+```python
+adapter = FirewallAdapter(pipeline, allowed_calls={"read_note": {"path": "status.txt"}})
+```
+
+The host application supplies exact grants from trusted user input. The normal policy still applies: if redaction would change the granted arguments, the action needs a new grant. Omitting `allowed_calls` keeps the original score-based integration.
+
+For supervised outbound calls, the adapter supports a trusted `approval_callback` and an `approval_actor` label. In the local live dashboard, setting `SENTINEL_APPROVAL_TOKEN` enables a 30-second review window; approvals require the operator token. Normal scripted runs deny when approval is unavailable. The Python adapter covers operations routed through it; an MCP proxy is planned.
 
 ---
 
@@ -200,7 +196,7 @@ adapters/      Python tool wrapper that enforces decisions
 lab/           attacker server · live Ollama agent · scenario runner · sandbox
 eval/          real CPU benchmark suite
 scripts/       one-shot model fetcher (the only network step)
-tests/         68 tests across detectors, pipeline, policy, audit, dashboard, live demo
+tests/         detectors, pipeline, policy, audit, dashboard, and live demo coverage
 ```
 
 ---

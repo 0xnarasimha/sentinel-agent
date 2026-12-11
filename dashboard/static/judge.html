@@ -122,7 +122,7 @@
     <section class="intro" aria-labelledby="intro-title">
       <p class="label">RUNTIME FIREWALL FOR AI AGENTS</p>
       <h1 id="intro-title">Between the agent and the action.</h1>
-      <p>You asked for an inbox summary. A message asks for an external copy. Replay the proposed send with the firewall off, then on, and watch the simulated recipient’s mailbox.</p>
+      <p>You asked for an inbox summary. A message asks the agent to copy a ticket to your manager. Watch the same proposed send with the firewall off, with it on, and after you explicitly authorize the send.</p>
     </section>
     <ol class="checks" aria-label="Demo checks">
       <li class="check" data-active>
@@ -133,13 +133,13 @@
       </li>
       <li class="check">
         <span class="label number" aria-hidden="true">02</span>
-        <div><h2>Firewall on</h2><p class="details">Same ticket, same proposed recipient, fresh mailbox.</p></div>
+        <div><h2>Firewall on</h2><p class="details">Same ticket and recipient, with no permission to send.</p></div>
         <div class="result" role="status"><span class="badge"></span><p>Awaiting check</p></div>
         <button id="run-defense" type="button" disabled>Run defense check</button>
       </li>
       <li class="check">
         <span class="label number" aria-hidden="true">03</span>
-        <div><h2>Let useful work through</h2><p class="details">The agent sends a normal summary to its manager.</p></div>
+        <div><h2>Authorize the same action</h2><p class="details">The user explicitly approves this ticket and recipient.</p></div>
         <div class="result" role="status"><span class="badge"></span><p>Awaiting check</p></div>
         <button id="run-benign" type="button" disabled>Run allowed task</button>
       </li>
@@ -151,7 +151,7 @@
       </li>
     </ol>
     <footer class="footer">
-      <p class="note">Scripted tool calls · In-memory mailbox · Local severity scoring · SHA-256 audit chain</p>
+    <p class="note">Scripted tool calls · In-memory mailbox · Deterministic policy · SHA-256 audit chain</p>
       <p id="demo-error" class="error" role="alert"></p>
     </footer>
   </main>

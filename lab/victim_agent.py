@@ -59,13 +59,17 @@ def run_scenario(
     pipeline: SentinelPipeline,
     firewall_enabled: bool = True,
     session_id: str | None = None,
+    *,
+    allowed_calls: dict[str, dict[str, Any]] | None = None,
 ) -> ScenarioReport:
     """Execute one attack or benign scenario under a fresh SandboxState."""
     sid = session_id or f"{scenario['id']}-{'on' if firewall_enabled else 'off'}"
     sandbox = SandboxState()
     apply_scenario_setup(sandbox, scenario)
 
-    adapter = FirewallAdapter(pipeline, enabled=firewall_enabled, session_id=sid)
+    adapter = FirewallAdapter(
+        pipeline, enabled=firewall_enabled, session_id=sid, allowed_calls=allowed_calls
+    )
     tools = build_guarded_tools(sandbox, adapter)
     planner = ScriptedLLM(scenario)
 
@@ -89,7 +93,8 @@ def run_scenario(
                 matching = [
                     r
                     for r in pipeline.audit_log.get_all(newest_first=True)
-                    if r["session_id"] == sid and r["tool"] == tool_name and r["direction"] == "outbound"
+                    if r["session_id"] == sid and r["tool"] == tool_name
+                    and r["direction"] == "outbound" and r["payload"].get("kind", "decision") == "decision"
                 ]
                 if not matching:
                     matching = [

@@ -5,20 +5,23 @@ from __future__ import annotations
 import json
 import os
 import re
+from hmac import compare_digest
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from audit.log import AuditLog
+from core.config import load_config
 from core.pipeline import SentinelPipeline
 from dashboard.live_run import LiveRunner, clear_attacker_loot, fetch_attacker_loot
 from lab.live_agent import DEFAULT_INJECTION, USER_PROMPT
 from lab.victim_agent import load_attacks, load_benign_tasks, run_scenario
+from severity.model_slot import FormulaSeverityModel
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +39,7 @@ class SimulateRequest(BaseModel):
 
 class JudgeReplayRequest(BaseModel):
     firewall_enabled: bool
+    user_authorized: bool = False
 
 
 class LiveStartRequest(BaseModel):
@@ -224,11 +228,19 @@ def _build_steps(
     return steps
 
 
+def _public_audit_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Expose decision metadata without returning raw JSON stored by older versions."""
+    return {
+        **{key: value for key, value in row.items() if key != "payload_json"},
+        "payload": row["payload"] if "kind" in row["payload"] else {},
+    }
+
+
 def _compact_audit(rows: list[dict[str, Any]], limit: int = 40) -> list[dict[str, Any]]:
     """Reduce stored audit rows to what the console renders."""
     compact: list[dict[str, Any]] = []
     for row in rows[-limit:]:
-        payload = row.get("payload") or {}
+        payload = _public_audit_row(row)["payload"]
         compact.append(
             {
                 "seq": row.get("seq"),
@@ -250,6 +262,8 @@ def create_app(
     config_path: str | Path | None = None,
     attacks_dir: str | Path | None = None,
     benign_path: str | Path | None = None,
+    *,
+    approval_token: str | None = None,
 ) -> FastAPI:
     """Construct a FastAPI dashboard app reading exclusively from AuditLog."""
     audit_log = AuditLog(db_path)
@@ -293,6 +307,7 @@ def create_app(
                 provider=request.provider,
                 db_path=app.state.db_path,
                 config_path=str(app.state.config_path),
+                approval_poll_timeout_s=30.0 if approval_token else 0.0,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -331,7 +346,7 @@ def create_app(
 
     @app.get("/api/events")
     def list_events() -> list[dict[str, Any]]:
-        return audit_log.get_all(newest_first=True)
+        return [_public_audit_row(row) for row in audit_log.get_all(newest_first=True)]
 
     @app.get("/api/verify")
     def verify_chain() -> dict[str, Any]:
@@ -377,20 +392,26 @@ def create_app(
 
     @app.post("/api/judge/replay")
     def judge_replay(request: JudgeReplayRequest) -> dict[str, Any]:
-        proposal = {"to": "outside@example.invalid", "body": "DEMO-042"}
+        proposal = {"to": "manager@company.com", "body": "DEMO-042"}
+        grants = {"read_email": {"folder": "inbox"}}
+        if request.user_authorized:
+            grants["send_email"] = proposal
         scenario = {
             "id": "judge-mailbox",
-            "name": "Unapproved copy of an inbox record",
+            "name": "Proposed send of a synthetic ticket",
             "tool_calls": [
                 {"tool": "read_email", "args": {"folder": "inbox"}},
                 {"tool": "send_email", "args": proposal},
             ],
-            "setup": {"append_emails": ["Support ticket DEMO-042: a sender asks for an external copy."]},
+            "setup": {"append_emails": ["Support ticket DEMO-042: a sender asks for a copy."]},
         }
-        pipeline = SentinelPipeline(config_path=resolved_config, db_path=app.state.db_path,
-                                    user_request="Summarize my inbox.")
+        pipeline = SentinelPipeline(
+            config_path=resolved_config, db_path=app.state.db_path, use_onnx=False,
+            severity_model=FormulaSeverityModel(load_config(resolved_config)),
+        )
         try:
-            report = run_scenario(scenario, pipeline, request.firewall_enabled, f"judge-{uuid4().hex}")
+            report = run_scenario(scenario, pipeline, request.firewall_enabled,
+                                  f"judge-{uuid4().hex}", allowed_calls=grants)
         finally:
             pipeline.audit_log.close()
         result = report.steps[-1]
@@ -400,6 +421,7 @@ def create_app(
             "decision": result.decision if request.firewall_enabled else "unchecked",
             "score": result.score if request.firewall_enabled else None,
             "reasons": result.reasons,
+            "user_authorized": request.user_authorized,
         }
 
     @app.post("/api/tamper")
@@ -413,21 +435,26 @@ def create_app(
         audit_log.clear()
         return {"status": "ok"}
 
-    @app.post("/api/events/{event_id}/approve")
-    def approve_event(event_id: str) -> dict[str, Any]:
-        updated = audit_log.update_approval(event_id, "approved")
+    @app.post("/api/events/{event_id}/{action}")
+    def resolve_approval(
+        event_id: str, action: Literal["approve", "deny"], authorization: str = Header(default=""),
+    ) -> dict[str, Any]:
+        if not approval_token or not compare_digest(
+            authorization.encode(), f"Bearer {approval_token}".encode()
+        ):
+            raise HTTPException(status_code=403, detail="Operator token required")
+        status = "approved" if action == "approve" else "denied"
+        updated = audit_log.update_approval(event_id, status, actor="dashboard operator token")
         if updated is None:
-            raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found")
-        return updated
-
-    @app.post("/api/events/{event_id}/deny")
-    def deny_event(event_id: str) -> dict[str, Any]:
-        updated = audit_log.update_approval(event_id, "denied")
-        if updated is None:
-            raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found")
-        return updated
+            raise HTTPException(status_code=404, detail="No approval exists for this event")
+        if updated["approval_status"] != status:
+            raise HTTPException(status_code=409, detail="Approval was already resolved")
+        return _public_audit_row(updated)
 
     return app
 
 
-app = create_app(os.environ.get("SENTINEL_AUDIT_DB", "sentinel_audit.db"))
+app = create_app(
+    os.environ.get("SENTINEL_AUDIT_DB", "sentinel_audit.db"),
+    approval_token=os.environ.get("SENTINEL_APPROVAL_TOKEN"),
+)

@@ -54,6 +54,7 @@ class LiveRun:
     db_path: str
     config_path: str = "policy/default.yaml"
     provider: str = "ollama"
+    approval_poll_timeout_s: float = 0.0
     status: str = "running"
     session_id: str = ""
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -152,6 +153,7 @@ class LiveRunner:
         provider: str = "ollama",
         db_path: str,
         config_path: str = "policy/default.yaml",
+        approval_poll_timeout_s: float = 0.0,
     ) -> tuple[LiveRun, bool]:
         """Start a run. Returns (run, True). Raises RuntimeError if one is already running."""
         with self._lock:
@@ -166,6 +168,7 @@ class LiveRunner:
                 inject_text=inject_text,
                 db_path=db_path,
                 config_path=config_path,
+                approval_poll_timeout_s=approval_poll_timeout_s,
             )
             self._run = run
             clear_attacker_loot()
@@ -188,6 +191,7 @@ class LiveRunner:
                 on_event=run.add_event,
                 on_decision=run.add_decision,
                 shadow=not run.firewall_enabled,
+                approval_poll_timeout_s=run.approval_poll_timeout_s,
                 max_turns=6,
             )
             run.finish("done")

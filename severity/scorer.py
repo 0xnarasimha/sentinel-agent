@@ -13,11 +13,12 @@ def score_event(
     model: SeverityModel | None = None,
 ) -> SeverityResult:
     """Score an Event using the configured SeverityModel (defaults to FormulaSeverityModel)."""
-    active_model = model if model is not None else FormulaSeverityModel(config)
-    result = active_model.score(event)
     hard_block_reasons = [
         f.reason for f in event.findings if f.hard_block and f.reason
     ]
+    hard_block = any(f.hard_block for f in event.findings)
+    active_model = model if model is not None and not hard_block else FormulaSeverityModel(config)
+    result = active_model.score(event)
     if hard_block_reasons:
         ordered = list(dict.fromkeys(hard_block_reasons))
         for reason in result.reasons:
