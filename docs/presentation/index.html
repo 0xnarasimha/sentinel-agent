@@ -48,7 +48,7 @@ p{margin:0}
 .bottombar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;justify-content:space-between;align-items:center;padding:18px 34px}
 .dots{display:flex;gap:10px;align-items:center}
 .dotnav{width:26px;height:4px;background:#33343A;padding:0;border-radius:0;transition:background .3s}
-.dotnav.on{background:var(--text)}
+.dotnav.on{background:var(--papaya)}
 .invert-nav .dotnav{background:#C9C7BF}.invert-nav .dotnav.on{background:#111}
 .controls{display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:12px;letter-spacing:.18em}
 .navbtn{border:1px solid var(--line);color:var(--text);padding:9px 16px;font-family:var(--mono);font-size:12px;letter-spacing:.14em;background:transparent;transition:background .2s,color .2s}
@@ -60,6 +60,8 @@ body.on-invert #counter{color:#575753}
 body.on-invert .dotnav{background:#C9C7BF}
 body.on-invert .dotnav.on{background:#111}
 body.on-invert #progress{background:#111}
+body.on-invert .topbar{color:#575753}
+body.on-invert .topbar b{color:#111}
 /* ============ SHARED CARDS / BADGES ============ */
 .card{background:var(--card);border:1px solid var(--line);padding:24px;text-align:left;width:100%}
 .card:hover{border-color:#3A3D42}
@@ -196,26 +198,55 @@ body.on-invert #progress{background:#111}
   .flowdot,.radar .sweep,.radar .ring-pulse,.badge .pulse-dot{animation:none!important}
   .slide{transition:none}
 }
+
+/* ===== Lando-style racing layer: papaya, italic display, ghost numerals ===== */
+:root{--papaya:#FF8000}
+#progress{background:var(--papaya)}
+.kicker{color:var(--papaya)}
+h1,h2{font-style:italic}
+.slide::after{content:attr(data-num);position:absolute;right:6px;bottom:44px;font-size:330px;line-height:1;font-weight:800;font-style:italic;color:transparent;-webkit-text-stroke:1px #26282C;opacity:.55;pointer-events:none;z-index:0}
+.slide.invert::after{-webkit-text-stroke:1px #D8D6CF}
+.slide>*:not(.radar){position:relative;z-index:1}
+.card{clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,0 100%)}
+.closing{clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 26px) 100%,0 100%)}
+body::after{content:"";position:fixed;inset:0;z-index:120;pointer-events:none;opacity:.05;background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2"/></filter><rect width="160" height="160" filter="url(%23n)" opacity="0.6"/></svg>')}
+@keyframes riseIn{from{opacity:0;transform:translateY(34px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+.slide.active>*{animation:riseIn .8s cubic-bezier(.16,1,.3,1) both}
+.slide.active>*:nth-child(2){animation-delay:.07s}
+.slide.active>*:nth-child(3){animation-delay:.14s}
+.slide.active>*:nth-child(4){animation-delay:.21s}
+.slide.active>*:nth-child(5){animation-delay:.28s}
+.slide.active>*:nth-child(6){animation-delay:.35s}
+.marquee{overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:13px 0;margin-top:42px;max-width:900px}
+.mtrack{display:flex;width:max-content;animation:marq 17s linear infinite;font:700 12px var(--mono);letter-spacing:.26em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.mtrack span{padding-right:52px}
+.mtrack b{color:var(--papaya)}
+@keyframes marq{to{transform:translateX(-50%)}}
+#cursor{position:fixed;left:0;top:0;width:12px;height:12px;border-radius:50%;background:var(--papaya);z-index:200;pointer-events:none;mix-blend-mode:difference;transition:width .2s,height .2s;margin:-6px 0 0 -6px}
+#cursor.big{width:44px;height:44px;margin:-22px 0 0 -22px}
+@media (hover:none){#cursor{display:none}}
+@media (prefers-reduced-motion:reduce){.mtrack{animation:none}.slide.active>*{animation:none}}
 </style>
 </head>
 <body>
 <div id="progress"></div>
 <header class="topbar"><span><b>SENTINEL</b> &nbsp;·&nbsp; Action-Level Firewall</span><span>Hackathon Deck</span></header>
+<div id="cursor"></div>
 <div id="deck">
 <!-- ============ SLIDE 1 · TITLE ============ -->
-<section class="slide" data-title="Title">
+<section class="slide" data-num="01" data-title="Title">
   <svg class="radar" width="440" height="440" viewBox="0 0 400 400" aria-hidden="true">
     <circle cx="200" cy="200" r="60" fill="none" stroke="#2C2E33" stroke-width="1.5"/>
     <circle cx="200" cy="200" r="110" fill="none" stroke="#232428" stroke-width="1.5"/>
     <circle cx="200" cy="200" r="160" fill="none" stroke="#1D1E21" stroke-width="1.5"/>
-    <circle cx="200" cy="200" r="70" fill="none" stroke="#2FBF71" stroke-width="1.5" class="ring-pulse"/>
+    <circle cx="200" cy="200" r="70" fill="none" stroke="#FF8000" stroke-width="1.5" class="ring-pulse"/>
     <circle cx="200" cy="200" r="70" fill="none" stroke="#2FBF71" stroke-width="1.5" class="ring-pulse d2"/>
     <circle cx="200" cy="200" r="70" fill="none" stroke="#2FBF71" stroke-width="1.5" class="ring-pulse d3"/>
     <line x1="200" y1="10" x2="200" y2="390" stroke="#1D1E21"/>
     <line x1="10" y1="200" x2="390" y2="200" stroke="#1D1E21"/>
     <g class="sweep" style="transform-box:view-box">
-      <path d="M200,200 L200,35 A165,165 0 0 1 315,105 Z" fill="#2FBF71" opacity="0.10"/>
-      <line x1="200" y1="200" x2="200" y2="35" stroke="#2FBF71" stroke-width="2"/>
+      <path d="M200,200 L200,35 A165,165 0 0 1 315,105 Z" fill="#FF8000" opacity="0.10"/>
+      <line x1="200" y1="200" x2="200" y2="35" stroke="#FF8000" stroke-width="2"/>
     </g>
     <circle cx="200" cy="200" r="5" fill="#F4F4F0"/>
     <circle cx="285" cy="140" r="4" fill="#FF5A5A"/>
@@ -231,11 +262,12 @@ body.on-invert #progress{background:#111}
       <div class="tname" id="teamName">[TEAM_NAME]</div>
       <div class="members" id="teamMembers">[MEMBER_1] · [MEMBER_2] · [MEMBER_3] · [MEMBER_4]</div>
     </div>
+    <div class="marquee" aria-hidden="true"><div class="mtrack"><span>Signal <b>//</b> Inspect <b>//</b> Score <b>//</b> Block <b>//</b> Audit <b>//</b> Repeat <b>//</b>&nbsp;</span><span>Signal <b>//</b> Inspect <b>//</b> Score <b>//</b> Block <b>//</b> Audit <b>//</b> Repeat <b>//</b>&nbsp;</span></div></div>
   </div>
 </section>
 
 <!-- ============ SLIDE 2 · THE HOOK ============ -->
-<section class="slide" data-title="The Hook">
+<section class="slide" data-num="02" data-title="The Hook">
   <p class="kicker">The Hook · Why now</p>
   <div class="s2-grid">
     <div>
@@ -265,7 +297,7 @@ body.on-invert #progress{background:#111}
 </section>
 
 <!-- ============ SLIDE 3 · PROBLEM ============ -->
-<section class="slide" data-title="Problem">
+<section class="slide" data-num="03" data-title="Problem">
   <p class="kicker">The Problem · Attack Path</p>
   <h2 style="font-size:clamp(32px,4vw,50px)">Today, poisoned content can drive real tools.</h2>
   <div class="attackflow" style="margin-top:28px">
@@ -284,7 +316,7 @@ body.on-invert #progress{background:#111}
 </section>
 
 <!-- ============ SLIDE 4 · SOLUTION + FEATURES ============ -->
-<section class="slide" data-title="Solution">
+<section class="slide" data-num="04" data-title="Solution">
   <p class="kicker">Solution · Sentinel in the Loop</p>
   <div class="solflow">
     <div class="track"></div><span class="flowdot"></span><span class="flowdot"></span><span class="flowdot"></span>
@@ -303,7 +335,7 @@ body.on-invert #progress{background:#111}
   <p class="mono" style="margin-top:18px;font-size:12px;letter-spacing:.14em;color:var(--faint)">↑ CLICK ANY CARD FOR THE FEATURE BREAKDOWN</p>
 </section>
 <!-- ============ SLIDE 5 · TECH STACK ============ -->
-<section class="slide" data-title="Tech Stack">
+<section class="slide" data-num="05" data-title="Tech Stack">
   <p class="kicker">Tech Stack · 3-Tier Architecture</p>
   <h2 style="font-size:clamp(32px,4vw,50px)">Built to guard every layer.</h2>
   <p class="lede" style="font-size:17px;margin-top:10px">Click a tier — see what it owns, and why it's fast &amp; private.</p>
@@ -327,7 +359,7 @@ body.on-invert #progress{background:#111}
 </section>
 
 <!-- ============ SLIDE 6 · LIVE DEMO (inverted for contrast) ============ -->
-<section class="slide invert" data-title="Live Demo">
+<section class="slide invert" data-num="06" data-title="Live Demo">
   <p class="kicker">Live Demo · The Moment of Truth</p>
   <div class="demosteps">
     <div class="dstep" id="ds1"><span class="ds-num" style="color:var(--green)">01 · BENIGN</span><h3>Task Allowed</h3><p>“Summarize my inbox” → read_email() runs freely.</p></div>
@@ -345,7 +377,7 @@ body.on-invert #progress{background:#111}
 </section>
 
 <!-- ============ SLIDE 7 · RESULTS ============ -->
-<section class="slide" data-title="Results">
+<section class="slide" data-num="07" data-title="Results">
   <p class="kicker">Results · Impact &amp; Conclusion</p>
   <h2>Fast. Local. Provable.</h2>
   <div class="metrics">
@@ -609,6 +641,23 @@ document.querySelectorAll(".metric").forEach(function (m) {
     document.getElementById("verifyText").innerHTML = VERIFY[parseInt(m.dataset.verify, 10)];
   });
 });
+
+
+/* cursor follower (portfolio-style) */
+(function(){
+  var cur = document.getElementById("cursor");
+  if (!cur || window.matchMedia("(hover: none)").matches) return;
+  var mx = innerWidth/2, my = innerHeight/2, cx = mx, cy = my;
+  addEventListener("mousemove", function(e){ mx = e.clientX; my = e.clientY; });
+  document.addEventListener("mouseover", function(e){
+    cur.classList.toggle("big", !!e.target.closest("a,button,.card,.tier,.metric,.pcard,.featcard,.afnode"));
+  });
+  (function loop(){
+    cx += (mx - cx) * 0.18; cy += (my - cy) * 0.18;
+    cur.style.transform = "translate(" + cx + "px," + cy + "px)";
+    requestAnimationFrame(loop);
+  })();
+})();
 
 /* ================= INIT ================= */
 /* ================= INIT ================= */
