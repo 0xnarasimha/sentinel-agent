@@ -107,7 +107,7 @@ The corpus is a smoke test. It does not estimate real-world detection or false-b
 
 ## Quickstart
 
-**Presenting to judges?** Start with `./demo.sh judge`. Replay the same synthetic send with the firewall off, with it on and no authorization, and with an exact user grant. The in-memory mailbox shows the outcome of each run. The live Qwen lab (`./demo.sh stage-split`) is available for Q&A. See the [two-minute pitch](docs/PITCH.md) and [incident sources](docs/INCIDENT_EVIDENCE.md).
+**Presenting to judges?** Start with `./demo.sh judge` — one black-and-white page: architecture diagram, then the real live agent run, then the audit evidence. There is no scripted simulation in the dashboard; the run is the local model reading the poisoned inbox. The terminal lab (`./demo.sh stage-split`) shows the same run in separate windows. See the [two-minute pitch](docs/PITCH.md) and [incident sources](docs/INCIDENT_EVIDENCE.md).
 
 The live lab uses deterministic severity by default. Set `SENTINEL_SEVERITY_MODEL=agentguard` to opt into the local [`taran1812/agentguard-risk-distilbert`](https://huggingface.co/taran1812/agentguard-risk-distilbert) checkpoint. Specific risk labels can escalate an action to human review; the model cannot lower the baseline or override a hard denial. AgentGuard added latency without changing any outcomes on the current fixtures. The inbound DeBERTa scanner is configured separately.
 
@@ -128,7 +128,7 @@ ollama pull qwen2.5:3b
 ./demo.sh start
 ```
 
-`demo.sh start` checks Ollama, verifies `qwen2.5:3b`, clears the audit DB, and launches the attacker listener (`:9999`) and the dashboard (`:8000`). Open `http://127.0.0.1:8000/live` for the four-pane SOC console (USER · AGENT · ATTACKER · SENTINEL), or `http://127.0.0.1:8000` for the classic simulator.
+`demo.sh start` checks Ollama, verifies `qwen2.5:3b`, clears the audit DB, and launches the attacker listener (`:9999`) and the dashboard (`:8000`). Open `http://127.0.0.1:8000/` — one page with the architecture diagram, the live-run controls and streamed timeline, and the audit evidence log.
 
 ### The stage commands
 
@@ -177,7 +177,7 @@ Pass `allowed_calls` when constructing `FirewallAdapter` to enable deny-by-defau
 adapter = FirewallAdapter(pipeline, allowed_calls={"read_note": {"path": "status.txt"}})
 ```
 
-The host application supplies exact grants from trusted user input. Taint and other risk checks still apply. Scoped mail and HTTP sends also require an allowlisted destination. If redaction would change the granted arguments, the changed action needs a new grant. Omitting `allowed_calls` keeps the original score-based integration. The judge replay uses synthetic grants in a disposable mailbox.
+The host application supplies exact grants from trusted user input. Taint and other risk checks still apply. Scoped mail and HTTP sends also require an allowlisted destination. If redaction would change the granted arguments, the changed action needs a new grant. Omitting `allowed_calls` keeps the original score-based integration. Scoped-mode grants are exercised by the benchmark's synthetic mailbox replay (internal, not a dashboard simulation).
 
 For supervised outbound calls, the adapter supports a trusted `approval_callback` and an `approval_actor` label. In the local live dashboard, setting `SENTINEL_APPROVAL_TOKEN` enables a 30-second review window; approvals require the token and apply only to pending decisions. Normal scripted runs deny when approval is unavailable. The Python adapter covers operations routed through it; an MCP proxy is planned.
 
@@ -191,7 +191,7 @@ detectors/     rules · injection (regex + DeBERTa ONNX) · taint · exfil   [is
 severity/      feature extraction · deterministic scorer · model slot
 policy/        YAML policy + decision engine (allow/redact/approve/block)
 audit/         SHA-256 hash-chained SQLite log
-dashboard/     FastAPI API + vanilla-JS dashboards (classic simulator + 4-pane live SOC console, fully offline)
+dashboard/     FastAPI API + one-page vanilla-JS dashboard (architecture · live run · evidence, fully offline)
 adapters/      Python tool wrapper that enforces decisions
 lab/           attacker server · live Ollama agent · scenario runner · sandbox
 eval/          real CPU benchmark suite

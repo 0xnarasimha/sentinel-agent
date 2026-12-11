@@ -145,8 +145,7 @@ ${BOLD}${CYAN}══════════════════════
 ${BOLD}  SENTINEL-AGENT LIVE STAGE — READY${RESET}
 ${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}
 
-  Dashboard : ${BLUE}$DASHBOARD_URL${RESET}   ${DIM}(classic simulator)${RESET}
-  SOC console: ${BLUE}$DASHBOARD_URL/live${RESET}  ${DIM}(4-pane live view)${RESET}
+  Dashboard : ${BLUE}$DASHBOARD_URL${RESET}   ${DIM}(one page: architecture · live run · evidence)${RESET}
   Attacker  : ${RED}$ATTACKER_URL/loot${RESET}  ${DIM}(hacker's receiver)${RESET}
   Logs      : $ATTACKER_LOG
               $DASHBOARD_LOG
@@ -416,21 +415,21 @@ cmd_live() {
     warn "Dashboard is not running — starting the servers first"
     start_servers >/dev/null || die "Could not start the servers"
   fi
-  ok "SOC console ready: $DASHBOARD_URL/live"
+  ok "Dashboard ready: $DASHBOARD_URL/#live"
   if command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$DASHBOARD_URL/live" >/dev/null 2>&1 &
+    xdg-open "$DASHBOARD_URL/#live" >/dev/null 2>&1 &
   fi
 }
 
 cmd_judge() (
   require_python
-  port_busy 8011 && die "Port 8011 is in use. Close the other judge demo first."
+  port_busy 8011 && die "Port 8011 is in use. Close the other dashboard first."
   local stage_dir
   stage_dir="$(mktemp -d)" || die "Could not create a temporary audit directory"
   trap 'rm -f -- "$stage_dir/audit.db" "$stage_dir/audit.db-journal" "$stage_dir/audit.db-wal" "$stage_dir/audit.db-shm"; rmdir -- "$stage_dir"' EXIT
   cd "$ROOT" || die "Cannot cd to $ROOT"
-  say "Judge demo: http://127.0.0.1:8011/judge"
-  say "Offline authorization replay with a fresh audit log. Press Ctrl+C to stop."
+  say "Dashboard: http://127.0.0.1:8011/  (one page: architecture · live run · evidence)"
+  say "Clean audit log for a live run. Press Ctrl+C to stop."
   SENTINEL_SEVERITY_MODEL="" SENTINEL_AUDIT_DB="$stage_dir/audit.db" "$PY" -m uvicorn dashboard.api:app --host 127.0.0.1 --port 8011
 )
 
@@ -442,8 +441,8 @@ Usage: ./demo.sh <command>
 
 Commands:
   start        Start Ollama check, clear the audit DB, launch attacker + dashboard
-  live         Open the 4-pane SOC console in the browser
-  judge        Serve the offline judge walkthrough on port 8011
+  live         Open the dashboard live-run section in the browser
+  judge        Serve the one-page dashboard on port 8011 with a clean audit log
   inbox        Type a request; trace a real read-only Qwen inbox session in this terminal
   attack-off   Run the live qwen2.5:3b agent with the firewall OFF and show stolen loot
   attack-on    Run the same attack with the firewall ON and confirm zero loot

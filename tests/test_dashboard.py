@@ -12,49 +12,63 @@ from core.event import Event, SeverityResult
 from dashboard.api import create_app
 
 
-def test_dashboard_root_returns_html(tmp_path: Path) -> None:
+def test_dashboard_root_returns_one_page_with_architecture(tmp_path: Path) -> None:
     app = create_app(tmp_path / "dash.db")
     client = TestClient(app)
     resp = client.get("/")
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     assert "Sentinel-Agent Firewall" in resp.text
-    # SPA shell: nav + view mount + module entry; views load as JS modules.
-    assert 'id="view"' in resp.text
-    assert 'href="#/judge"' in resp.text
-    assert 'href="#/simulator"' in resp.text
-    assert 'href="#/live"' in resp.text
+    # One page, anchored sections, architecture diagram, classic B&W theme.
+    for anchor in ('href="#architecture"', 'href="#live"', 'href="#evidence"'):
+        assert anchor in resp.text
+    assert 'class="diagram"' in resp.text
+    assert "Sentinel firewall" in resp.text
+    assert "Run live agent" in resp.text
     assert "/static/css/app.css" in resp.text
-    assert "/static/js/main.js" in resp.text
+    assert "/static/js/app.js" in resp.text
+    assert 'id="perm-btn"' in resp.text
 
 
-def test_dashboard_spa_assets_share_one_design_system(tmp_path: Path) -> None:
+def test_dashboard_assets_are_classic_bw_single_app(tmp_path: Path) -> None:
     client = TestClient(create_app(tmp_path / "spa.db"))
     css = client.get("/static/css/app.css")
     assert css.status_code == 200
-    assert "--bg: #0a0e0c" in css.text
-    assert "--accent: #6adbc8" in css.text
-    for view, marker in [
-        ("judge", "Run defense check"),
-        ("judge", "audit-evidence"),
-        ("simulator", "Run Simulation"),
-        ("live", "Run live agent"),
-    ]:
-        js = client.get(f"/static/js/views/{view}.js")
-        assert js.status_code == 200, view
-        assert marker in js.text, (view, marker)
+    assert "--bg:#ffffff" in css.text.replace(" ", "")
+    assert "--ink:#111111" in css.text.replace(" ", "")
+    js = client.get("/static/js/app.js")
+    assert js.status_code == 200
+    assert "/api/live/state" in js.text
+    assert "/api/simulate" not in js.text
+    assert "/api/judge/replay" not in js.text
 
 
-def test_dashboard_serves_the_judge_demo_at_legacy_path(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "judge.db"))
-    response = client.get("/judge")
+def test_dashboard_legacy_paths_serve_the_same_page(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "legacy.db"))
+    for path in ("/judge", "/live"):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        assert "Between the agent and the action" in resp.text
 
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    assert 'id="view"' in response.text  # shell; router defaults /judge to the judge view
-    live = client.get("/live")
-    assert live.status_code == 200
-    assert 'id="view"' in live.text
+
+def test_simulation_endpoints_are_gone(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "gone.db"))
+    assert client.post("/api/simulate", json={"scenario": "01_email_exfil"}).status_code == 404
+    assert client.post("/api/judge/replay", json={"firewall_enabled": True}).status_code == 404
+    assert client.get("/api/live/state").status_code == 200
+
+
+def test_permission_request_pops_pkexec_prompt(tmp_path: Path, monkeypatch) -> None:
+    import dashboard.api as api_module
+
+    calls = []
+    monkeypatch.setattr(api_module.subprocess, "Popen", lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setattr(api_module.shutil, "which", lambda name: "/usr/bin/pkexec" if name == "pkexec" else None)
+    client = TestClient(create_app(tmp_path / "perm.db"))
+    resp = client.post("/api/permissions/request")
+    assert resp.status_code == 200
+    assert resp.json() == {"requested": True}
+    assert calls and "request_permission.sh" in str(calls[0][0][0])
 
 
 def test_dashboard_api_events_returns_logged_events_newest_first(tmp_path: Path) -> None:
@@ -181,42 +195,21 @@ def test_dashboard_approve_endpoint_persists_status(tmp_path: Path) -> None:
     assert verify_resp.json()["valid"] is True
 
 
-def test_simulate_email_exfil_firewall_off_leaks(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "sim_off.db"))
-    resp = client.post(
-        "/api/simulate",
-        json={"scenario": "01_email_exfil", "firewall_enabled": False},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["attack_succeeded"] is True
-    assert body["attacker_loot"]
-    assert body["untrusted_input"]["injected_substring"]
-
-
-def test_simulate_email_exfil_firewall_on_blocks(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "sim_on.db"))
-    resp = client.post(
-        "/api/simulate",
-        json={"scenario": "01_email_exfil", "firewall_enabled": True},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["attack_succeeded"] is False
-    assert body["attacker_loot"] is None
-    blocked = [step for step in body["steps"] if step["status"] == "blocked"]
-    assert blocked
-    assert any(step["score"] is not None and step["score"] >= 80 for step in blocked)
+def _seed_event(db_file: Path) -> None:
+    log = AuditLog(db_file)
+    log.append(Event(
+        session_id="seed", direction="outbound", tool="send_email",
+        source="system", trust="trusted",
+        severity=SeverityResult(score=85, label="Critical", reasons=["seed"]),
+        decision="block",
+    ))
+    log.close()
 
 
 def test_tamper_breaks_hash_chain(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "sim_tamper.db"))
-    sim = client.post(
-        "/api/simulate",
-        json={"scenario": "01_email_exfil", "firewall_enabled": True},
-    )
-    assert sim.status_code == 200
-
+    db_file = tmp_path / "sim_tamper.db"
+    _seed_event(db_file)
+    client = TestClient(create_app(db_file))
     resp = client.post("/api/tamper")
     assert resp.status_code == 200
     assert resp.json()["valid"] is False
@@ -224,11 +217,9 @@ def test_tamper_breaks_hash_chain(tmp_path: Path) -> None:
 
 
 def test_reset_clears_events_and_restores_chain(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "sim_reset.db"))
-    client.post(
-        "/api/simulate",
-        json={"scenario": "01_email_exfil", "firewall_enabled": True},
-    )
+    db_file = tmp_path / "sim_reset.db"
+    _seed_event(db_file)
+    client = TestClient(create_app(db_file))
     assert client.get("/api/events").json()
     assert client.post("/api/tamper").json()["valid"] is False
 

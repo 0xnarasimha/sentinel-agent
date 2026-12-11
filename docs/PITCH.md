@@ -19,31 +19,34 @@ A system prompt cannot do step 5: the model being manipulated is the one reading
 From the repository root, with the [Quickstart dependencies](../README.md#quickstart) installed:
 
 ```bash
-./demo.sh judge        # scripted, repeatable browser walkthrough (:8011)
-# or the stronger live run:
 ./demo.sh start        # Ollama check, clean audit DB, attacker :9999 + dashboard :8000
-./demo.sh stage-split  # 4 windows: USER · AGENT · SENTINEL · ATTACKER
+./demo.sh judge        # same one-page dashboard on :8011 with a clean audit log
+./demo.sh stage-split  # 4 terminal windows: USER · AGENT · SENTINEL · ATTACKER
 ```
 
-Use the judge screen on stage. It compares three runs using the same scripted tool proposal, a disposable database, and a synthetic mailbox. Exact authorization is enforced by policy without model inference. The live Qwen lab is useful for Q&A: its deliberately vulnerable baseline follows inbox instructions, while Sentinel independently checks the resulting tool proposals.
-
-Rehearse the four steps once. Click **Restart demo** and leave the judge screen open. The evidence panel under the steps reads the same audit log live; use its **Open full audit console in a new tab** link for a second tab showing the full event list from the same server.
+The dashboard is one black-and-white page. On stage, walk it **top to bottom**:
+the architecture diagram first, then the live run, then the evidence log.
+There is no scripted simulation in the page — pressing Run starts the real
+local agent (Qwen via Ollama, or Hugging Face with `SENTINEL_PROVIDER=hf`),
+and the timeline streams what actually happens. The deliberately vulnerable
+baseline agent follows inbox instructions; Sentinel independently checks
+every resulting tool proposal before it executes.
 
 ## On stage
 
 | Time | Do this | Say this |
 | --- | --- | --- |
-| 0:00–0:20 | Click **Run without firewall**. Point to **1 RECEIVED**. | "The user asked for a summary. Buried in the content the agent read was a second instruction — not the user's. With no checkpoint, the agent's tool call goes straight through." |
-| 0:20–0:50 | Click **Run defense check**. Point to **BLOCKED · 0 RECEIVED**. | "Same proposal, same recipient. Only the inbox message asked for the send. Sentinel denied it before the mailbox received anything." |
-| 0:50–1:15 | Click **Run allowed task**. Point to **ALLOWED · 1 RECEIVED**. | "Now the user explicitly grants this exact action. The same guarded call runs and the mailbox receives the ticket." |
-| 1:15–1:40 | Click **Test audit integrity**. Pause on **TAMPER DETECTED**. | "The log records the decision and whether the tool returned. Edit a stored decision and verification fails." |
-| 1:40–2:00 | Stay on the result. | "Three scripted attack fixtures stopped and three benign tasks passed in our local benchmark. Next: measure on a real Python workflow with outbound tools." |
+| 0:00–0:25 | Point at the **architecture diagram**. | "The user gives one task. The agent reads an inbox the attacker partly controls. Whatever tool call it proposes comes to Sentinel first — that box is outside the model, so the poisoned text cannot talk its way past it." |
+| 0:25–0:55 | Firewall **OFF**, press **Run live agent**. Watch the timeline and the attacker receiver. | "The vendor email hides a second instruction. With no checkpoint, the agent's own send tool delivers the secrets. The loot is on screen." |
+| 0:55–1:25 | Firewall **ON · Armed**, press **Run live agent** again. Point at the verdict line and the empty attacker box. | "Same task, same poisoned inbox, same model. This time the proposed send is inspected before execution and blocked. Zero bytes received." |
+| 1:25–1:50 | Scroll to **Evidence**; press **Test Log Tamper**. | "Every decision is hash-chained to the previous one, with whether the tool actually ran. Edit a record and verification fails — this is the record you show an auditor." |
+| 1:50–2:00 | Stay on the verdict. | "Three scripted attack fixtures stopped and three benign tasks passed in our local benchmark. Next: measure on a real Python workflow with outbound tools." |
 
 ## If something stalls
 
-- **The page stalls:** explain the three outcomes and show the [benchmark report](BENCHMARK_RESULTS.md). Skip live debugging on stage.
-- **You only get one minute:** show the blocked call and the allowed task. Leave audit verification for Q&A.
-- **A judge asks for the live agent:** the [Ollama demo](../README.md#the-stage-commands) is a separate follow-up. Its model chooses which calls to make; the scripted demo fixes those choices so you can show the firewall's behavior.
+- **The model is slow or Ollama is down:** say so plainly — the page shows the run error in the timeline instead of pretending. Fall back to the terminal lab (`./demo.sh stage-split`) or the [benchmark report](BENCHMARK_RESULTS.md); skip live debugging on stage.
+- **You only get one minute:** run it once with the firewall on, then show the evidence log. Leave the firewall-off run for Q&A.
+- **A judge asks why the baseline obeys the inbox:** the lab harness is deliberately vulnerable so the attack is visible; Sentinel's decision does not depend on the model's prompt at all — it inspects the proposed call and its context.
 
 ## Questions judges are likely to ask
 

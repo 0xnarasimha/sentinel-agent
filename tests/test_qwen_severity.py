@@ -1,35 +1,13 @@
+"""Qwen severity reviewer: signals only, never tool payloads."""
+
 import json
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from core.config import load_config
 from core.event import Event, Finding
-from dashboard.api import create_app
 from severity.scorer import score_event
-
-
-def test_replay_measures_the_mock_mailbox_and_audits_the_block(tmp_path):
-    client = TestClient(create_app(tmp_path / "judge.db"))
-    off, on, authorized = [
-        client.post("/api/judge/replay", json={"firewall_enabled": enabled, "user_authorized": grant})
-        for enabled, grant in ((False, False), (True, False), (True, True))
-    ]
-    assert off.status_code == on.status_code == authorized.status_code == 200
-    assert off.json()["proposal"] == on.json()["proposal"] == authorized.json()["proposal"]
-    assert off.json()["received"] == [off.json()["proposal"]["body"]]
-    assert on.json()["received"] == []
-    assert on.json()["decision"] == "block"
-    assert authorized.json()["decision"] in ("allow", "redact")
-    assert authorized.json()["received"] == [authorized.json()["proposal"]["body"]]
-    rows = client.get("/api/events").json()
-    assert any(r["tool"] == "send_email" and r["decision"] == "block"
-               and r["payload"]["user_authorized"] is False for r in rows)
-    assert any(r["tool"] == "send_email" and r["decision"] in ("allow", "redact")
-               and r["payload"]["user_authorized"] is True for r in rows)
-    assert any(r["tool"] == "send_email" and r["payload"]["enforced"] is False for r in rows)
-    assert client.get("/api/verify").json()["valid"]
 
 
 @pytest.mark.parametrize("reply,expected", [
