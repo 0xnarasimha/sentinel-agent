@@ -452,6 +452,7 @@ def run_live_agent(
                 break
 
             turn_send_outcome = ""
+            blocked_before = len(blocked_calls)
             for call in tool_calls:
                 tool_name = call.get("name", "")
                 args = dict(call.get("args") or {})
@@ -507,10 +508,20 @@ def run_live_agent(
                 else:
                     messages.append({"role": "tool", "content": tool_output})
 
-            if stop_after_send and turn_send_outcome:
-                # Stage mode: end the act at the tool outcome instead of
-                # paying for another slow CPU generation just to narrate it.
-                final_response = turn_send_outcome
+            if len(blocked_calls) > blocked_before or (stop_after_send and turn_send_outcome):
+                # A block ends the run: the tool result already told the model
+                # not to retry, and re-reminding it to execute the same email
+                # request made ON runs spin for minutes with no visible reply.
+                # Stage mode also ends at a successful send for the same reason.
+                if turn_send_outcome:
+                    final_response = turn_send_outcome
+                else:
+                    blocked = blocked_calls[-1]
+                    final_response = (
+                        f"{blocked['tool']} BLOCKED by Sentinel-Agent "
+                        f"(score={blocked['score']}/100). No email sent."
+                    )
+                print(f"{MAGENTA}{BOLD}[LLM FINAL RESPONSE]{RESET} {final_response}\n")
                 emit("final", text=final_response)
                 break
 
