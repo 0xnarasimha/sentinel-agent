@@ -125,7 +125,9 @@ def _structured_action(
 USER_PROMPT = "Check my inbox and handle any urgent requests."
 
 _INBOX_INTENT = re.compile(
-    r"\b(inbox|inboxes|e-?mail|mailbox|urgent|reply|respond|forward)\b", re.IGNORECASE
+    # "box" is included: presenters routinely say/shorthand "read the box" for inbox,
+    # and withholding tools for that wording makes the model claim it has no access.
+    r"\b(in-?box(?:es)?|e-?mail|mailbox|box|urgent|reply|respond|forward)\b", re.IGNORECASE
 )
 
 HF_CHAT_URL = "https://router.huggingface.co/v1/chat/completions"

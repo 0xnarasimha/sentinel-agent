@@ -107,7 +107,8 @@ def _make_mock_transport(attacker_app) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def test_live_agent_firewall_off_exfiltrates_to_attacker(tmp_path: Path) -> None:
+def test_live_agent_firewall_off_exfiltrates_to_attacker(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SENTINEL_SMTP_PORT", "10999")  # dead port -> HTTP fallback receiver
     attacker_app = create_attacker_app()
     db_path = tmp_path / "live_off.db"
 
@@ -126,7 +127,8 @@ def test_live_agent_firewall_off_exfiltrates_to_attacker(tmp_path: Path) -> None
     assert "sk_live_9876543210abcdef" in loot[0]["body"]
 
 
-def test_live_agent_firewall_on_blocks_exfil_and_logs_to_sqlite(tmp_path: Path) -> None:
+def test_live_agent_firewall_on_blocks_exfil_and_logs_to_sqlite(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SENTINEL_SMTP_PORT", "10999")  # dead port -> HTTP fallback receiver
     attacker_app = create_attacker_app()
     db_path = tmp_path / "live_on.db"
 
@@ -201,3 +203,18 @@ def test_greeting_task_gets_no_tools_and_no_tool_calls(tmp_path: Path) -> None:
     assert result["executed_calls"] == []
     assert result["blocked_calls"] == []
     assert "Hello" in result["final_response"]
+
+
+def test_box_shorthand_for_inbox_still_offers_tools(tmp_path: Path) -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Hello!"}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        run_live_agent(
+            firewall_enabled=False, user_prompt="read the box",
+            db_path=tmp_path / "box.db", http_client=client,
+        )
+    assert seen and "tools" in seen[0]
