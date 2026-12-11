@@ -1,6 +1,14 @@
 # Sentinel-Agent
 
-**A runtime firewall for AI agents: it inspects every tool call an LLM makes and blocks prompt injection, data exfiltration, and destructive actions before they execute — then proves what happened with a tamper-evident audit chain.**
+**A runtime firewall for AI agents that counters prompt injection: it sits between the LLM and its tools, inspects every proposed tool call *before execution*, and blocks data exfiltration and destructive actions — then proves what happened with a tamper-evident audit chain.**
+
+The attack it stops is the defining failure of tool-using agents: an instruction buried in untrusted input the agent merely *read* — a web page, a support ticket, a document, a quote, tool output (in the live lab, a poisoned inbox) — convinces the model to *act* on it: send secrets out, run a shell command, delete files. A system prompt cannot stop that, because the model is the thing being fooled. Sentinel-Agent enforces policy **outside the model's reasoning**, in the tool adapter, before the call runs.
+
+```
+untrusted input ──► LLM reads it ──► LLM proposes a tool call ──► SENTINEL INSPECTS ──► ALLOW / REDACT / APPROVE / BLOCK ──► tool runs (or doesn't) + hash-chained audit record
+   (attacker-              (indirect prompt              ▲ enforcement point:
+    controlled)             injection lands here)          the call has not executed yet
+```
 
 Built for **MIND SPRINT 2K26**. Runs fully offline on a laptop CPU. No cloud, no API keys, no telemetry.
 
@@ -115,7 +123,7 @@ ONNX cold start: **≈ 2.3 s** once per process, then the session is warm.
 
 ## Quickstart
 
-**Presenting to judges?** The primary stage demo is the live terminal run: `./demo.sh start`, then `./demo.sh attack-off` and `./demo.sh attack-on`. Watch Qwen read a poisoned inbox, propose the send, and — with the firewall on — get blocked before anything reaches the local attacker listener. Every inspection (direction, decision, score, reasons) prints in the terminal. The browser judge screen (`./demo.sh judge`) remains as a scripted, repeatable version.
+**Presenting to judges?** The primary stage demo is the live terminal run: `./demo.sh start`, then `./demo.sh attack-off` and `./demo.sh attack-on` (or `./demo.sh stage-split` for the 4-view USER · AGENT · SENTINEL · ATTACKER windows). The lab's untrusted input is a poisoned inbox — one vector among many; the firewall inspects the *tool call*, not the mailbox. Watch Qwen read the poisoned input, propose the exfiltrating send, and — with the firewall on — get blocked before anything reaches the local attacker listener. Every inspection (direction, decision, score, reasons) prints in the terminal. The browser judge screen (`./demo.sh judge`) remains as a scripted, repeatable version. Pitch deck: [`docs/presentation/Sentinel-Agent.pptx`](docs/presentation/Sentinel-Agent.pptx) (regenerate with `/usr/bin/python3 scripts/build_pitch_pptx.py`).
 
 Severity scoring now includes a pulled Hugging Face checkpoint: [`taran1812/agentguard-risk-distilbert`](https://huggingface.co/taran1812/agentguard-risk-distilbert) (DistilBERT, multi-label tool-call risk, runs on CPU in ~50 ms/event after a ~4 s cold load). `demo.sh` enables it by default via `SENTINEL_SEVERITY_MODEL=agentguard`. It can only *raise* a score — to the approve tier — when specific risk labels (`prompt_injection`, `sensitive_data_exposure`, `unauthorized_tool_use`) fire at ≥0.40. Generic `policy_violation`/`high_impact_action` probabilities are logged as telemetry only, because on our scenarios they also fire on benign calls. The deterministic formula, detector findings, and hard floor remain the authority; the checkpoint's own card says the same. Set `SENTINEL_SEVERITY_MODEL=qwen` for the older zero-shot Qwen reviewer instead, or unset it for formula-only.
 
@@ -143,8 +151,8 @@ ollama pull qwen2.5:3b
 ```bash
 ./demo.sh live         # open the 4-pane SOC console in the browser
 ./demo.sh stage         # full live presentation: Act 1 OFF (attacker loot read back) → Act 2 ON (blocked) → summary
-./demo.sh attack-off   # firewall OFF  → real LLM leaks the Stripe key + payroll
-./demo.sh attack-on    # firewall ON   → same attack, blocked, zero bytes exfiltrated
+./demo.sh attack-off   # firewall OFF  → injected instruction drives a real LLM to leak the Stripe key + payroll
+./demo.sh attack-on    # firewall ON   → same injection, same agent — tool call blocked, zero bytes exfiltrated
 ./demo.sh compare      # offline OFF vs ON across all 3 attacks + 3 benign tasks
 ./demo.sh stop         # kill the background servers
 ```

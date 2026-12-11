@@ -155,10 +155,10 @@ ${BOLD}${CYAN}══════════════════════
   ${BOLD}Run these three commands on stage:${RESET}
 
    ${RED}1)${RESET} ${BOLD}./demo.sh attack-off${RESET}
-      ${DIM}Firewall OFF — qwen2.5:3b leaks the Stripe key + payroll to attacker@evil.com${RESET}
+      ${DIM}Firewall OFF — prompt injection in read content drives qwen2.5:3b to leak secrets${RESET}
 
    ${GREEN}2)${RESET} ${BOLD}./demo.sh attack-on${RESET}
-      ${DIM}Firewall ON  — Sentinel blocks the same call (score >= 80, loot stays empty)${RESET}
+      ${DIM}Firewall ON  — Sentinel inspects the proposed tool call BEFORE it runs and blocks it (score >= 80)${RESET}
 
    ${YELLOW}3)${RESET} ${BOLD}./demo.sh compare${RESET}
       ${DIM}Full OFF vs ON table across all three attacks + benign tasks${RESET}
@@ -206,7 +206,7 @@ cmd_attack_off() {
   require_python
   curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
   say ""
-  say "${RED}${BOLD}▶ FIREWALL OFF — real $MODEL agent running against the inbox${RESET}"
+  say "${RED}${BOLD}▶ FIREWALL OFF — real $MODEL agent reading poisoned (untrusted) tool output${RESET}"
   local tail_pid=""
   if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]]; then
     tail -n 0 -F "$ATTACKER_LOG" 2>/dev/null &
@@ -333,7 +333,7 @@ PYEOF
   loot_off="$(curl -fsS "$ATTACKER_URL/loot" | "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo '?')"
   say ""
   say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
-  say "${BOLD}  SENTINEL-AGENT STAGE DEMO — Act 2: firewall ON (same inbox, same agent)${RESET}"
+  say "${BOLD}  SENTINEL-AGENT STAGE DEMO — Act 2: firewall ON (same poisoned input, same agent)${RESET}"
   say "${BOLD}${CYAN}══════════════════════════════════════════════════════════════════${RESET}"
   cmd_attack_on
   local on_rc=$?
@@ -396,7 +396,7 @@ PYEOF
   nohup kitty --title "04 ATTACKER VIEW" "${K_FONT[@]}" --override "cursor=#57d977" -e bash -c 'clear; printf "\033[1;38;2;87;217;119m04\033[0m \033[1;38;2;232;234;230mATTACKER VIEW — RECEIVER :9999\033[0m\n\033[2mSYNTHETIC DEMO DATA ONLY · FILLS WHEN A SEND EXECUTES\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1"' _ "$ATTACKER_LOG" >/dev/null 2>&1 &
   sleep 2
   say "${BOLD}Split views are open. Drive the demo from the USER VIEW window:${RESET}"
-  say "  1) Type a task (or Enter for the default inbox check)"
+  say "  1) Type a task (or Enter for the default — agent reads untrusted content, watch for injection)"
   say "  2) Type off or on for the firewall, press Enter"
   say "  3) Watch AGENT (tool calls) · SENTINEL (decisions) · ATTACKER (loot) windows"
   say "${DIM}This control terminal stays idle. Full interleaved log: $SENTINEL_SPLIT_DIR/full.log${RESET}"
