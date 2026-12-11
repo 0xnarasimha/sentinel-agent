@@ -28,5 +28,5 @@ Thumbs.db
 .idea/
 .vscode/
 
-# OpenFilm Studio local state
-docs/presentation/openfilm/.openfilm/
+# Local presentation assets
+/docs/presentation/
