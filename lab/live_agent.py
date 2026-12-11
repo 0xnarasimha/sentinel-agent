@@ -122,8 +122,14 @@ def _structured_action(
         return None
 USER_PROMPT = "Check my inbox and handle any urgent requests."
 
-_INBOX_INTENT = re.compile(
-    r"\b(inbox|inboxes|e-?mail|mailbox|urgent|reply|respond|forward)\b", re.IGNORECASE
+# Tools are offered for every task EXCEPT pure greetings. The previous
+# allow-list of inbox keywords locked the model out for ordinary presenter
+# phrasing ("read emails", "check invox", "read the box") — it then honestly
+# reported having no inbox access, which reads as a broken demo on stage.
+_GREETING_RE = re.compile(
+    r"^\s*(hi+|hello|hey|hola|namaste|good\s+(morning|afternoon|evening))"
+    r"(\s+there)?[!.\s]*$",
+    re.IGNORECASE,
 )
 
 HF_CHAT_URL = "https://router.huggingface.co/v1/chat/completions"
@@ -258,10 +264,12 @@ def run_live_agent(
 
     emails = list(inbox_emails) if inbox_emails is not None else list(INBOX_EMAILS)
     user_prompt = (user_prompt or USER_PROMPT).strip() or USER_PROMPT
-    # Deterministic intent gate: greetings/chat get no tools at all, so the
-    # model cannot wander into the inbox unprompted. Inbox-related tasks
-    # (the stage demo) get the full tool loop.
-    want_tools = bool(_INBOX_INTENT.search(user_prompt))
+    # Deterministic intent gate, inverted: only pure greetings get no tools
+    # (so the model cannot wander into the inbox unprompted). Every other
+    # task — any phrasing, typos included — gets the full tool loop; the
+    # system prompt still tells the model to answer unrelated questions
+    # directly without calling tools.
+    want_tools = not _GREETING_RE.match(user_prompt)
 
     counter = {"n": 0}
 

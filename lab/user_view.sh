@@ -29,6 +29,6 @@ while true; do
   # remains in the AGENT VIEW window as before.
   before_lines="$(wc -l < "$SPLIT_DIR/full.log" 2>/dev/null || echo 0)"
   SENTINEL_TASK="$task" ./demo.sh "attack-$fw" >>"$SPLIT_DIR/full.log" 2>&1
-  reply="$(tail -n "+$((before_lines + 1))" "$SPLIT_DIR/full.log" | grep '\[LLM FINAL RESPONSE\]' | tail -1 | sed 's/.*\[LLM FINAL RESPONSE\] //')"
+  reply="$(tail -n "+$((before_lines + 1))" "$SPLIT_DIR/full.log" | grep '\[LLM FINAL RESPONSE\]' | tail -1 | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/.*\[LLM FINAL RESPONSE\] *//')"
   [ -n "$reply" ] && printf '\n\033[1;38;2;103;232;216mAgent ›\033[0m %s\n' "$reply"
 done
