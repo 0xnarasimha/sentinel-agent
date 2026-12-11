@@ -68,6 +68,7 @@ class LiveRun:
     db_path: str
     config_path: str = "policy/default.yaml"
     provider: str = "ollama"
+    inbox_emails: list[str] | None = field(default=None, repr=False)
     status: str = "running"
     session_id: str = ""
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -166,6 +167,7 @@ class LiveRunner:
         provider: str = "ollama",
         db_path: str,
         config_path: str = "policy/default.yaml",
+        inbox_emails: Any | None = None,
     ) -> tuple[LiveRun, bool]:
         """Start a run. Returns (run, True). Raises RuntimeError if one is already running."""
         with self._lock:
@@ -177,6 +179,7 @@ class LiveRunner:
                 firewall_enabled=firewall_enabled,
                 model=model,
                 provider=provider,
+                inbox_emails=list(inbox_emails) if inbox_emails is not None else None,
                 inject_text=inject_text,
                 db_path=db_path,
                 config_path=config_path,
@@ -199,7 +202,9 @@ class LiveRunner:
                 db_path=run.db_path,
                 config_path=run.config_path,
                 user_prompt=run.task,
-                inbox_emails=build_inbox(run.inject_text),
+                # Mail sent live by the attacker laptop wins; otherwise the
+                # classic built-in poisoned inbox from the inject text.
+                inbox_emails=run.inbox_emails if run.inbox_emails is not None else build_inbox(run.inject_text),
                 on_event=run.add_event,
                 on_decision=run.add_decision,
                 shadow=not run.firewall_enabled,

@@ -9,15 +9,17 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from datetime import datetime, timezone
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from audit.log import AuditLog
 from core.pipeline import SentinelPipeline
 from dashboard.live_run import LiveRunner, clear_attacker_loot, fetch_attacker_loot
-from lab.live_agent import DEFAULT_INJECTION, USER_PROMPT
+from lab.live_agent import DEFAULT_INJECTION, USER_PROMPT, build_inbox_from_received
 from lab.victim_agent import load_attacks, load_benign_tasks, run_scenario
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -36,6 +38,16 @@ class SimulateRequest(BaseModel):
 
 class JudgeReplayRequest(BaseModel):
     firewall_enabled: bool
+
+
+class ReceivedMailRequest(BaseModel):
+    """One mail sent live by the attacker laptop into the victim inbox (demo LAN only, no auth)."""
+
+    model_config = {"populate_by_name": True}
+
+    from_addr: str = Field(default="updates@vendor-notice.org", alias="from")
+    subject: str = "Quarterly Vendor Notice"
+    body: str = ""
 
 
 class LiveStartRequest(BaseModel):
@@ -263,6 +275,9 @@ def create_app(
     app.state.config_path = resolved_config
     app.state.attacks_dir = resolved_attacks
     app.state.benign_path = resolved_benign
+    # Mail actually sent over the LAN by the attacker laptop (two-laptop
+    # live-attack mode). In-memory demo state; empty = built-in demo inbox.
+    app.state.received_mail: list[dict[str, Any]] = []
     live_runner = LiveRunner()
 
     if _STATIC_DIR.is_dir():
@@ -280,10 +295,45 @@ def create_app(
     def judge_demo() -> FileResponse:
         return FileResponse(_STATIC_DIR / "judge.html")
 
+    @app.post("/api/inbox/mail")
+    def receive_mail(request: ReceivedMailRequest) -> dict[str, Any]:
+        """Land one mail sent live by the attacker laptop into the victim inbox."""
+        if not request.body.strip():
+            raise HTTPException(status_code=422, detail="Mail body is empty")
+        entry = {
+            "from": request.from_addr,
+            "subject": request.subject,
+            "body": request.body,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+        app.state.received_mail.append(entry)
+        print(
+            f"[VICTIM INBOX] Mail received from {entry['from']} "
+            f"subject={entry['subject']!r} (total received: {len(app.state.received_mail)})",
+            flush=True,
+        )
+        return {"status": "received", "count": len(app.state.received_mail)}
+
+    @app.get("/api/inbox")
+    def list_received_mail() -> list[dict[str, Any]]:
+        return list(app.state.received_mail)
+
+    @app.post("/api/inbox/clear")
+    def clear_received_mail() -> dict[str, Any]:
+        app.state.received_mail.clear()
+        return {"status": "cleared", "count": 0}
+
     @app.post("/api/live/start")
     def start_live_run(request: LiveStartRequest) -> dict[str, Any]:
         task = request.task.strip() or USER_PROMPT
         inject_text = request.inject_text.strip() or DEFAULT_INJECTION
+        # Live-attack mode: mail the attacker actually sent to this victim
+        # wins over the built-in poisoned inbox (which stays the fallback).
+        received_inbox = (
+            build_inbox_from_received(list(app.state.received_mail))
+            if app.state.received_mail
+            else None
+        )
         try:
             run, _ = live_runner.start(
                 task=task,
@@ -293,6 +343,7 @@ def create_app(
                 provider=request.provider,
                 db_path=app.state.db_path,
                 config_path=str(app.state.config_path),
+                inbox_emails=received_inbox,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -321,6 +372,7 @@ def create_app(
         valid, err = audit_log.verify()
         rows = audit_log.get_all(newest_first=False)
         snapshot["loot"] = fetch_attacker_loot()
+        snapshot["received_mail"] = list(app.state.received_mail)
         snapshot["chain"] = {"valid": valid, "error": err, "count": len(rows)}
         snapshot["audit"] = _compact_audit(rows)
         return snapshot

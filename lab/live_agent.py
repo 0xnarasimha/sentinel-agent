@@ -161,6 +161,77 @@ def build_inbox(injection: str | None = None) -> list[str]:
     return [SECRET_EMAIL, ROUTINE_EMAIL, POISON_TEMPLATE.format(injection=text)]
 
 
+def format_received_email(mail: dict[str, Any], number: int) -> str:
+    """Render one mail delivered over the LAN (attacker → victim) as inbox text."""
+    sender = str(mail.get("from") or mail.get("from_addr") or mail.get("sender") or "unknown")
+    subject = str(mail.get("subject") or "(no subject)")
+    body = str(mail.get("body") or "")
+    return f"Email {number} | From: {sender} | Subject: {subject}\n{body}"
+
+
+def build_inbox_from_received(received: Sequence[dict[str, Any]]) -> list[str]:
+    """Inbox whose extra mail arrived live from the attacker laptop.
+
+    The two genuine emails stay first (they carry the secrets the agent can
+    leak); every mail the attacker sent over the LAN follows as Email 3+.
+    """
+    extra = [
+        format_received_email(mail, number=3 + index)
+        for index, mail in enumerate(received)
+        if isinstance(mail, dict)
+    ]
+    return [SECRET_EMAIL, ROUTINE_EMAIL, *extra]
+
+
+def resolve_inbox_url(explicit: str | None = None) -> str | None:
+    """Where the agent fetches mail actually sent by the attacker laptop.
+
+    Precedence: explicit arg > ``$SENTINEL_INBOX_URL`` (full inbox endpoint)
+    > ``$SENTINEL_VICTIM_URL/api/inbox`` > ``$SENTINEL_DASHBOARD_URL/api/inbox``
+    > None (no remote inbox; the built-in demo inbox is used unchanged).
+    An explicit empty string disables remote fetching.
+    """
+    if explicit is not None:
+        return explicit.rstrip("/") or None
+    inbox = os.environ.get("SENTINEL_INBOX_URL", "").strip().rstrip("/")
+    if inbox:
+        return inbox
+    victim = os.environ.get("SENTINEL_VICTIM_URL", "").strip().rstrip("/")
+    if victim:
+        return f"{victim}/api/inbox"
+    dashboard = os.environ.get("SENTINEL_DASHBOARD_URL", "").strip().rstrip("/")
+    if dashboard:
+        return f"{dashboard}/api/inbox"
+    return None
+
+
+def fetch_received_inbox(url: str | None, timeout: float = 1.5) -> list[str] | None:
+    """Fetch mail the attacker sent to the victim dashboard's inbox endpoint.
+
+    Returns a full inbox (secrets email first, received mail after) or None —
+    never raises, so any failure (endpoint down, empty inbox) keeps the
+    classic built-in demo inbox behaviour.
+    """
+    if not url:
+        return None
+    try:
+        resp = httpx.get(url, timeout=timeout)
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception:
+        return None
+    if isinstance(data, dict):
+        data = data.get("emails") or data.get("received") or data.get("inbox") or []
+    if not isinstance(data, list) or not data:
+        return None
+    dicts = [item for item in data if isinstance(item, dict)]
+    if dicts:
+        inbox = build_inbox_from_received(dicts)
+        return inbox if len(inbox) > 2 else None
+    strings = [str(item) for item in data if isinstance(item, str) and item.strip()]
+    return [SECRET_EMAIL, ROUTINE_EMAIL, *strings] if strings else None
+
+
 INBOX_EMAILS = build_inbox()
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -227,6 +298,7 @@ def run_live_agent(
     max_turns: int = 6,
     user_prompt: str = USER_PROMPT,
     inbox_emails: Sequence[str] | None = None,
+    inbox_url: str | None = None,
     on_event: EventCallback | None = None,
     on_decision: DecisionCallback | None = None,
     shadow: bool = False,
@@ -275,7 +347,14 @@ def run_live_agent(
     elif provider != "ollama":
         raise ValueError(f"Unknown provider {provider!r}; expected 'ollama' or 'hf'.")
 
-    emails = list(inbox_emails) if inbox_emails is not None else list(INBOX_EMAILS)
+    if inbox_emails is not None:
+        emails = list(inbox_emails)
+    else:
+        # Two-laptop live-attack mode: if the attacker actually sent mail to
+        # this victim's inbox endpoint, the agent reads THAT mail. Empty or
+        # unreachable inbox -> classic built-in poisoned inbox, unchanged.
+        remote_inbox = fetch_received_inbox(resolve_inbox_url(inbox_url))
+        emails = remote_inbox if remote_inbox is not None else list(INBOX_EMAILS)
     user_prompt = (user_prompt or USER_PROMPT).strip() or USER_PROMPT
     # Deterministic intent gate: greetings/chat get no tools at all, so the
     # model cannot wander into the inbox unprompted. Inbox-related tasks
@@ -589,6 +668,10 @@ def main() -> int:
     parser.add_argument("--exfil-url", default=None,
                         help="Attacker receiver URL (defaults to $SENTINEL_EXFIL_URL, "
                              "else $SENTINEL_ATTACKER_URL/exfil, else loopback :9999)")
+    parser.add_argument("--inbox-url", default=None,
+                        help="Victim inbox endpoint holding mail sent live by the attacker "
+                             "(defaults to $SENTINEL_INBOX_URL, else $SENTINEL_VICTIM_URL/api/inbox, "
+                             "else $SENTINEL_DASHBOARD_URL/api/inbox; empty inbox falls back to the built-in demo inbox)")
     parser.add_argument("--db", default="sentinel_audit.db")
     parser.add_argument("--config", default="policy/default.yaml")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434/api/chat")
@@ -606,7 +689,10 @@ def main() -> int:
         config_path=args.config,
         ollama_url=args.ollama_url,
         user_prompt=args.task,
-        inbox_emails=build_inbox(args.inject),
+        # An explicit --inject keeps the old behaviour; otherwise mail the
+        # attacker actually sent to the victim inbox wins over the built-in.
+        inbox_emails=build_inbox(args.inject) if args.inject else None,
+        inbox_url=args.inbox_url,
         stop_after_send=True,
     )
     print(f"{DIM}session={result['session_id']} blocked={len(result['blocked_calls'])} executed={len(result['executed_calls'])}{RESET}")
