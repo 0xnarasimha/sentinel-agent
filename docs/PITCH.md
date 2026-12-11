@@ -27,7 +27,7 @@ From the repository root, with the [Quickstart dependencies](../README.md#quicks
 
 Use the judge screen on stage. It compares three runs using the same scripted tool proposal, a disposable database, and a synthetic mailbox. Exact authorization is enforced by policy without model inference. The live Qwen lab is useful for Q&A: its deliberately vulnerable baseline follows inbox instructions, while Sentinel independently checks the resulting tool proposals.
 
-Rehearse the four steps once. Click **Restart demo** and leave the judge screen open.
+Rehearse the four steps once. Click **Restart demo** and leave the judge screen open. The evidence panel under the steps reads the same audit log live; use its **Open full audit console in a new tab** link for a second tab showing the full event list from the same server.
 
 ## On stage
 

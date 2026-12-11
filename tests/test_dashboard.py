@@ -30,6 +30,10 @@ def test_dashboard_serves_the_judge_demo(tmp_path: Path) -> None:
     assert "Run defense check" in response.text
     assert "Run allowed task" in response.text
     assert "Test audit integrity" in response.text
+    # Two-tab demo: evidence panel on the judge tab + link to the full console.
+    assert 'id="audit-evidence"' in response.text
+    assert 'href="/" target="_blank"' in response.text
+    assert "Open full audit console" in response.text
 
 
 def test_dashboard_api_events_returns_logged_events_newest_first(tmp_path: Path) -> None:

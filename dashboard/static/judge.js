@@ -51,6 +51,46 @@ const runChecks = [
   },
 ];
 
+const evidenceStatus = document.getElementById("evidence-status");
+const evidenceList = document.getElementById("evidence-list");
+const evidenceEmpty = document.getElementById("evidence-empty");
+
+async function refreshEvidence() {
+  if (!evidenceStatus) return;
+  try {
+    const [verify, events] = await Promise.all([request("/api/verify"), request("/api/events")]);
+    evidenceStatus.textContent = verify.valid
+      ? `Chain: valid · ${verify.count} event${verify.count === 1 ? "" : "s"}`
+      : `Chain: INVALID — ${verify.error || "verification failed"}`;
+    evidenceStatus.classList.toggle("bad", !verify.valid);
+    evidenceList.replaceChildren();
+    const rows = events.slice(0, 8);
+    evidenceEmpty.hidden = rows.length > 0;
+    for (const event of rows) {
+      const payload = event.payload || {};
+      const kind = payload.kind || event.direction || "decision";
+      const parts = [
+        `#${event.seq}`,
+        kind,
+        event.tool,
+        String(event.decision || "").toUpperCase(),
+        `${event.score}/100`,
+      ];
+      if (payload.enforced != null) parts.push(`enforced=${payload.enforced}`);
+      if (payload.resolution) parts.push(`${payload.resolution} by ${payload.actor || "reviewer"}`);
+      const item = document.createElement("li");
+      const kindSpan = document.createElement("span");
+      kindSpan.className = "kind";
+      kindSpan.textContent = parts[1];
+      item.append(kindSpan, document.createTextNode(parts.filter((_, i) => i !== 1).join(" · ")));
+      evidenceList.append(item);
+    }
+  } catch {
+    evidenceStatus.textContent = "Chain: evidence unavailable (is the demo server running?)";
+    evidenceStatus.classList.add("bad");
+  }
+}
+
 function showResult(index, badge, detail) {
   const label = checks[index].querySelector(".badge");
   label.textContent = badge;
@@ -77,6 +117,7 @@ async function runAction(action) {
   } finally {
     busy = false;
     updateControls();
+    await refreshEvidence();
     (buttons[nextCheck] || resetButton).focus({ preventScroll: true });
   }
 }
@@ -94,6 +135,8 @@ buttons.forEach((button, index) => button.addEventListener("click", () => {
     }
   });
 }));
+
+refreshEvidence();
 
 resetButton.addEventListener("click", () => {
   if (busy) return;

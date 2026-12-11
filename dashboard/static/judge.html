@@ -95,6 +95,34 @@
       font-size: .94rem;
     }
     .error { color: var(--amber); }
+    .evidence {
+      margin-top: 1.5rem;
+      padding: 1rem;
+      border: 1px solid var(--line);
+      background: var(--panel);
+    }
+    .evidence-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .evidence-head h2 { font-size: 1.1rem; }
+    .evidence-head a { color: var(--accent); font-size: .92rem; }
+    .evidence-status { color: var(--muted); font-size: .92rem; margin: .35rem 0 .75rem; }
+    .evidence-status.bad { color: var(--amber); }
+    .evidence-list { margin: 0; padding: 0; list-style: none; }
+    .evidence-list li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .35rem 1rem;
+      padding: .45rem 0;
+      border-top: 1px solid var(--line);
+      font: .85rem/1.4 ui-monospace, monospace;
+    }
+    .evidence-list .kind { color: var(--accent); }
+    .evidence-empty { color: var(--muted); margin: .5rem 0; }
     @media (max-width: 46rem) {
       .check { grid-template-columns: 2rem minmax(0, 1fr); gap: .5rem .8rem; }
       .result, .check button { grid-column: 2; }
@@ -150,6 +178,15 @@
         <button id="run-audit" type="button" disabled>Test audit integrity</button>
       </li>
     </ol>
+    <section class="evidence" id="audit-evidence" aria-labelledby="evidence-title">
+      <div class="evidence-head">
+        <h2 id="evidence-title">Audit evidence <span class="label">(this tab, same log)</span></h2>
+        <a href="/" target="_blank" rel="noopener">Open full audit console in a new tab ↗</a>
+      </div>
+      <p class="evidence-status" id="evidence-status" role="status">Chain: not checked yet · 0 events</p>
+      <ol class="evidence-list" id="evidence-list"></ol>
+      <p class="evidence-empty" id="evidence-empty">Run a check above — each decision (and whether the tool ran) appears here from the audit log.</p>
+    </section>
     <footer class="footer">
     <p class="note">Scripted tool calls · In-memory mailbox · Deterministic policy · SHA-256 audit chain</p>
       <p id="demo-error" class="error" role="alert"></p>

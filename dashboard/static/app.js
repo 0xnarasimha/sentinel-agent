@@ -414,7 +414,10 @@ async function handleApproval(eventId, action) {
       `/api/events/${encodeURIComponent(eventId)}/${action}`,
       { method: "POST", headers: { Authorization: `Bearer ${token}` } }
     );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const detail = await response.json().then((body) => body.detail).catch(() => null);
+      throw new Error(detail || `HTTP ${response.status}`);
+    }
     await refreshAudit();
     showToast(`Event ${action === "approve" ? "approved" : "denied"}.`);
   } catch (error) {
