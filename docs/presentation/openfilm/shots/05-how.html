@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, height=810">
+<title>Sentinel-Agent — HOW IT WORKS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="stage" data-scene="5">
+  <div class="texture"></div>
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#d6fa83" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>SENTINEL-AGENT</span><span class="tag">/ RUNTIME FIREWALL</span></div>
+    <div><span class="current">05</span> <span class="tag">· HOW IT WORKS</span></div>
+  </header>
+  <main class="content">
+<p class="over" data-at="0.1">Normalizer → detectors → score → policy → audit</p>
+<h2 data-at="0.3">Every action gets a decision<br><span class="lime">— with reasons.</span></h2>
+<div class="row" style="margin-top:34px"><div class="card iceb" data-at="0.5" style="flex:1"><p class="chead">01 · NORMALIZER</p><div class="cbody">Strips invisible Unicode, deobfuscates base64/hex, sliding windows over untrusted text.</div></div><div class="arrow" data-at="0.62">›</div><div class="card hotb" data-at="0.8" style="flex:1"><p class="chead">02 · 4 DETECTORS</p><div class="cbody">Rules · injection (regex + DeBERTa ONNX) · taint · exfiltration. Isolated — none imports another.</div></div><div class="arrow" data-at="0.92">›</div><div class="card " data-at="1.1" style="flex:1"><p class="chead">03 · SEVERITY 0–100</p><div class="cbody">0.35·impact + 0.25·sensitivity + 0.20·destination + 0.20·manipulation. Hard floor 85.</div></div><div class="arrow" data-at="1.22">›</div><div class="card iceb" data-at="1.4" style="flex:1"><p class="chead">04 · POLICY</p><div class="cbody">Readable YAML policy: ALLOW ≤29 · REDACT ≤59 · APPROVE ≤79 · BLOCK ≥80.</div></div><div class="arrow" data-at="1.52">›</div><div class="card hotb" data-at="1.7" style="flex:1"><p class="chead">05 · AUDIT CHAIN</p><div class="cbody">SHA-256: each record hashes the previous. Edit history → verification fails.</div></div></div>
+<div class="term" data-at="2.2" style="margin-top:26px"><span class="h">Hard floor beats the model:</span> critical hits (rm -rf, secret-path reads, role-token injection) force score ≥85 — a low model score can never dilute them.</div></main>
+  <footer class="bottom">
+    <div class="bottom-label">SENTINEL-AGENT — COUNTERS PROMPT INJECTION BEFORE EXECUTION</div>
+    <div class="chapters"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
+  </footer>
+</div>
+<script src="lib.js"></script>
+</body>
+</html>

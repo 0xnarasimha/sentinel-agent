@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, height=810">
+<title>Sentinel-Agent — SCORE → DECISION</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="stage" data-scene="6">
+  <div class="texture"></div>
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#d6fa83" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>SENTINEL-AGENT</span><span class="tag">/ RUNTIME FIREWALL</span></div>
+    <div><span class="current">06</span> <span class="tag">· SCORE → DECISION</span></div>
+  </header>
+  <main class="content">
+<p class="over" data-at="0.1">Severity = 100 × (0.35·impact + 0.25·sensitivity + 0.20·destination + 0.20·manipulation)</p>
+<h2 data-at="0.3">One number. Four outcomes. <span class="ice">No vibes.</span></h2>
+<div data-at="0.8"><div class="gauge"><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i></div>
+<div class="legend"><span>0</span><span>30</span><span>60</span><span style="color:var(--hot)">▲ HARD FLOOR 85</span><span>80</span><span>100</span></div></div>
+<div class="row" style="margin-top:28px"><div class="card " data-at="0.9" style="flex:1"><p class="chead"><span class="g1" style="display:inline-block;width:12px;height:12px;margin-right:8px"></span>ALLOW <span class="mut mono">≤ 29</span></p><p class="cbody">Run as requested.</p></div><div class="card " data-at="1.2" style="flex:1"><p class="chead"><span class="g2" style="display:inline-block;width:12px;height:12px;margin-right:8px"></span>REDACT <span class="mut mono">30–59</span></p><p class="cbody">Strip secrets from arguments, then run.</p></div><div class="card " data-at="1.5" style="flex:1"><p class="chead"><span class="g3" style="display:inline-block;width:12px;height:12px;margin-right:8px"></span>APPROVE <span class="mut mono">60–79</span></p><p class="cbody">Pause for human approval.</p></div><div class="card hotb" data-at="1.7999999999999998" style="flex:1"><p class="chead"><span class="g4" style="display:inline-block;width:12px;height:12px;margin-right:8px"></span>BLOCK <span class="mut mono">≥ 80</span></p><p class="cbody">Stop the call. Zero bytes out.</p></div></div>
+<p class="small" data-at="2.3" style="margin-top:22px;font-size:15px">Tunable in <code class="k">policy/default.yaml</code> — weights, thresholds, tool impact, allowed destinations, secret paths, denied tools.</p></main>
+  <footer class="bottom">
+    <div class="bottom-label">SENTINEL-AGENT — COUNTERS PROMPT INJECTION BEFORE EXECUTION</div>
+    <div class="chapters"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
+  </footer>
+</div>
+<script src="lib.js"></script>
+</body>
+</html>

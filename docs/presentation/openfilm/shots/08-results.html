@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, height=810">
+<title>Sentinel-Agent — MEASURED RESULTS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="stage" data-scene="2">
+  <div class="texture"></div>
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#d6fa83" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>SENTINEL-AGENT</span><span class="tag">/ RUNTIME FIREWALL</span></div>
+    <div><span class="current">08</span> <span class="tag">· MEASURED RESULTS</span></div>
+  </header>
+  <main class="content">
+<p class="over" data-at="0.1">CPU-only benchmark · One laptop · docs/BENCHMARK_RESULTS.md</p>
+<h2 data-at="0.3">Blocked the attacks.<br><span class="lime">Passed the benign work.</span></h2>
+<div class="row" style="margin-top:34px"><div class="card hotb" data-at="0.6" style="flex:1"><p class="num">3 / 3</p><p class="chead">ATTACKS BLOCKED</p><p class="cbody">email exfil 85 · web secret theft 88 · shell destroy 85</p></div><div class="card " data-at="0.8999999999999999" style="flex:1"><p class="num">0 / 3</p><p class="chead">BENIGN BLOCKED</p><p class="cbody">benign max score 21/100 — ordinary work runs</p></div><div class="card iceb" data-at="1.2" style="flex:1"><p class="num">142 ms</p><p class="chead">PIPELINE P95</p><p class="cbody">full stack + DeBERTa ONNX per inspected event</p></div><div class="card " data-at="1.5" style="flex:1"><p class="num">0.23 ms</p><p class="chead">FORMULA P50</p><p class="cbody">deterministic-only path per call</p></div></div>
+<div class="term" data-at="2.0" style="margin-top:26px"><span class="i">Audit hash chain:</span> <span class="g">VALID</span> · detectors carried the blocks; AgentGuard corroborates as telemetry · latency excludes the agent model · <span class="m">offline at runtime, zero network calls</span></div>
+<p class="small" data-at="2.4" style="margin-top:16px">Honest scope: six scripted scenarios on one machine. Next step is a broader pilot — not a bigger claim.</p></main>
+  <footer class="bottom">
+    <div class="bottom-label">SENTINEL-AGENT — COUNTERS PROMPT INJECTION BEFORE EXECUTION</div>
+    <div class="chapters"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
+  </footer>
+</div>
+<script src="lib.js"></script>
+</body>
+</html>

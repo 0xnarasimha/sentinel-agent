@@ -27,3 +27,6 @@ models/
 Thumbs.db
 .idea/
 .vscode/
+
+# OpenFilm Studio local state
+docs/presentation/openfilm/.openfilm/
