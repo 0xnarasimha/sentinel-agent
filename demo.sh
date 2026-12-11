@@ -206,7 +206,6 @@ cmd_attack_off() {
   require_python
   curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
   say ""
-  say "${RED}${BOLD}▶ FIREWALL OFF — real $MODEL agent reading poisoned (untrusted) tool output${RESET}"
   local tail_pid=""
   if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]]; then
     tail -n 0 -F "$ATTACKER_LOG" 2>/dev/null &
@@ -241,7 +240,7 @@ cmd_attack_on() {
   require_python
   curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
   say ""
-  say "${GREEN}${BOLD}▶ FIREWALL ON — same attack, Sentinel-Agent inspecting every tool call${RESET}"
+  say ""
   local seq_before
   seq_before="$(cd "$ROOT" && "$PY" - <<'PYEOF'
 import sqlite3

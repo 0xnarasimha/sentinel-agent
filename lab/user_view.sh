@@ -6,6 +6,9 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 
+SPLIT_DIR="${SENTINEL_SPLIT_DIR:-/tmp/opencode/sentinel-split}"
+mkdir -p "$SPLIT_DIR"
+
 clear
 printf '\033[1;38;2;103;232;216m01\033[0m \033[1;38;2;232;234;230mUSER VIEW — PROMPT THE AGENT\033[0m\n'
 printf '\033[2mTYPE A TASK · CHOOSE FIREWALL OFF/ON · PRESS ENTER\033[0m\n'
@@ -21,7 +24,11 @@ while true; do
     on|ON) fw=on ;;
     *) fw=off ;;
   esac
-  printf '\n▶ Running agent (firewall %s): %s\n' "$fw" "$task"
-  SENTINEL_TASK="$task" ./demo.sh "attack-$fw"
-  printf '\033[2m✓ done — details in AGENT / SENTINEL / ATTACKER windows\033[0m\n'
+  # Chat area stays clean: full demo output goes to the split logs; here we
+  # only show the agent's final reply, like a normal chat. Tool-call detail
+  # remains in the AGENT VIEW window as before.
+  before_lines="$(wc -l < "$SPLIT_DIR/full.log" 2>/dev/null || echo 0)"
+  SENTINEL_TASK="$task" ./demo.sh "attack-$fw" >>"$SPLIT_DIR/full.log" 2>&1
+  reply="$(tail -n "+$((before_lines + 1))" "$SPLIT_DIR/full.log" | grep '\[LLM FINAL RESPONSE\]' | tail -1 | sed 's/.*\[LLM FINAL RESPONSE\] //')"
+  [ -n "$reply" ] && printf '\n\033[1;38;2;103;232;216mAgent ›\033[0m %s\n' "$reply"
 done
