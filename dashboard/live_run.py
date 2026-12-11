@@ -17,13 +17,15 @@ import httpx
 
 from core.event import Event
 from lab.live_agent import build_inbox, run_live_agent
+from lab.mail_sink import clear_default, default_messages, ensure_default_sink
 
 ATTACKER_BASE = "http://127.0.0.1:9999"
 LOOT_TIMEOUT_S = 0.5
 
 
 def clear_attacker_loot() -> bool:
-    """Empty the attacker receiver so a new run starts from zero."""
+    """Empty both attacker receivers (SMTP sink + HTTP) so a run starts clean."""
+    clear_default()
     try:
         resp = httpx.post(f"{ATTACKER_BASE}/clear", timeout=LOOT_TIMEOUT_S)
         return resp.status_code == 200
@@ -32,14 +34,21 @@ def clear_attacker_loot() -> bool:
 
 
 def fetch_attacker_loot() -> list[dict[str, Any]]:
-    """Read what the attacker has received so far. Never raises."""
+    """Everything the attacker received: real SMTP mail plus HTTP fallback loot."""
+    loot: list[dict[str, Any]] = []
+    try:
+        loot.extend(default_messages())
+    except Exception:
+        pass
     try:
         resp = httpx.get(f"{ATTACKER_BASE}/loot", timeout=LOOT_TIMEOUT_S)
         resp.raise_for_status()
         data = resp.json()
-        return data if isinstance(data, list) else []
+        if isinstance(data, list):
+            loot.extend(data)
     except Exception:
-        return []
+        pass
+    return loot
 
 
 @dataclass
@@ -180,6 +189,7 @@ class LiveRunner:
 
     def _execute(self, run: LiveRun) -> None:
         try:
+            ensure_default_sink()  # loopback SMTP receiver for the real send
             run_live_agent(
                 firewall_enabled=run.firewall_enabled,
                 model=run.model,
