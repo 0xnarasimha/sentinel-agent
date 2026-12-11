@@ -4,8 +4,16 @@ set -u -o pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY="$ROOT/.venv/bin/python"
-ATTACKER_URL="http://127.0.0.1:9999"
-DASHBOARD_URL="http://127.0.0.1:8000"
+# Two-laptop mode: on the victim laptop set e.g.
+#   export SENTINEL_ATTACKER_URL=http://192.168.43.77:9999   (attacker laptop)
+# Unset = single-laptop loopback, unchanged behaviour.
+ATTACKER_URL="${SENTINEL_ATTACKER_URL:-http://127.0.0.1:9999}"
+ATTACKER_URL="${ATTACKER_URL%/}"
+DASHBOARD_URL="${SENTINEL_DASHBOARD_URL:-http://127.0.0.1:8000}"
+DASHBOARD_URL="${DASHBOARD_URL%/}"
+BIND_HOST="${SENTINEL_BIND_HOST:-127.0.0.1}"
+EXFIL_URL="${SENTINEL_EXFIL_URL:-$ATTACKER_URL/exfil}"
+is_two_laptop() { [[ "$ATTACKER_URL" != "http://127.0.0.1:9999" && "$ATTACKER_URL" != "http://localhost:9999" ]]; }
 OLLAMA_URL="http://127.0.0.1:11434"
 PROVIDER="${SENTINEL_PROVIDER:-ollama}"
 if [[ "$PROVIDER" == "hf" ]]; then
@@ -80,15 +88,23 @@ start_servers() {
     stop_servers quiet
   fi
 
-  port_busy 9999 && die "Port 9999 is already in use. Stop the process or run ./demo.sh stop"
+  if ! is_two_laptop && port_busy 9999; then die "Port 9999 is already in use. Stop the process or run ./demo.sh stop"; fi
   port_busy 8000 && die "Port 8000 is already in use. Stop the process or run ./demo.sh stop"
 
   # Launch fully detached: no wrapping subshell, stdin closed, output to log files.
   # Wrapping a background job in ( ... ) keeps the caller's pipe open and hangs `demo.sh start`.
   cd "$ROOT" || die "Cannot cd to $ROOT"
-  nohup "$PY" -m lab.attacker_server </dev/null >"$ATTACKER_LOG" 2>&1 &
-  local attacker_pid=$!
-  nohup "$PY" -m uvicorn dashboard.api:app --host 127.0.0.1 --port 8000 </dev/null >"$DASHBOARD_LOG" 2>&1 &
+  local attacker_pid=""
+  if is_two_laptop; then
+    # Attacker lives on the other laptop — victim must NOT start a local copy,
+    # or "loot" would land on the wrong machine and kill the demo's credibility.
+    say "${YELLOW}! Two-laptop mode: using remote attacker at $ATTACKER_URL (no local :9999)${RESET}"
+    export SENTINEL_ATTACKER_URL="$ATTACKER_URL"
+  else
+    nohup "$PY" -m lab.attacker_server --host "$BIND_HOST" </dev/null >"$ATTACKER_LOG" 2>&1 &
+    attacker_pid=$!
+  fi
+  nohup "$PY" -m uvicorn dashboard.api:app --host "$BIND_HOST" --port 8000 </dev/null >"$DASHBOARD_LOG" 2>&1 &
   local dashboard_pid=$!
   printf '%s\n%s\n' "$attacker_pid" "$dashboard_pid" >"$PID_FILE"
 
@@ -185,30 +201,30 @@ run_live_agent_cli() {
   if [[ -n "${SENTINEL_SPLIT_DIR:-}" ]]; then
     if [[ -n "${SENTINEL_SPLIT_QUIET:-}" ]]; then
       # User-view mode: agent stdout goes only to the split logs, not this terminal.
-      ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
+      ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --exfil-url "$EXFIL_URL" --task "$TASK" "$@" ) 2>&1 | tee \
         >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
         >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
         >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
         >(cat >> "$SENTINEL_SPLIT_DIR/full.log") >/dev/null
     else
-    ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
+    ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --exfil-url "$EXFIL_URL" --task "$TASK" "$@" ) 2>&1 | tee \
       >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
       >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
       >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
       >(cat >> "$SENTINEL_SPLIT_DIR/full.log")
     fi
   else
-    ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" )
+    ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --exfil-url "$EXFIL_URL" --task "$TASK" "$@" )
   fi
 }
 
 cmd_attack_off() {
   require_python
-  curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
+  curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not reachable at $ATTACKER_URL — two-laptop: run ./demo.sh attacker on the ATTACKER laptop; single-laptop: ./demo.sh start"
   say ""
   say "${RED}${BOLD}▶ FIREWALL OFF — real $MODEL agent reading poisoned (untrusted) tool output${RESET}"
   local tail_pid=""
-  if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]]; then
+  if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]] && ! is_two_laptop; then
     tail -n 0 -F "$ATTACKER_LOG" 2>/dev/null &
     tail_pid=$!
   fi
@@ -240,7 +256,7 @@ PYEOF
 
 cmd_attack_on() {
   require_python
-  curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not running. Run ./demo.sh start"
+  curl -fsS -X POST "$ATTACKER_URL/clear" >/dev/null 2>&1 || die "Attacker server not reachable at $ATTACKER_URL — two-laptop: run ./demo.sh attacker on the ATTACKER laptop; single-laptop: ./demo.sh start"
   say ""
   say "${GREEN}${BOLD}▶ FIREWALL ON — same attack, Sentinel-Agent inspecting every tool call${RESET}"
   local seq_before
@@ -252,7 +268,7 @@ print(row[0])
 PYEOF
 )"
   local tail_pid=""
-  if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]]; then
+  if [[ -z "${SENTINEL_SPLIT_DIR:-}" ]] && ! is_two_laptop; then
     tail -n 0 -F "$ATTACKER_LOG" 2>/dev/null &
     tail_pid=$!
   fi
@@ -403,6 +419,61 @@ PYEOF
   say "${DIM}Close each kitty window when finished. Re-run anytime with ./demo.sh stage-split${RESET}"
 }
 
+cmd_attacker() {
+  # ── Laptop B (attacker side). Foreground: this terminal IS the attacker view,
+  # and /view in a fullscreen browser is the big screen judges watch.
+  require_python
+  port_busy 9999 && die "Port 9999 is already in use on this laptop. Run ./demo.sh stop first."
+  local host_ip=""
+  host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  say ""
+  say "${RED}${BOLD}════════════════ ATTACKER LAPTOP (B) ════════════════${RESET}"
+  say "  1) Open fullscreen (F11):  ${BOLD}http://127.0.0.1:9999/view${RESET}"
+  [[ -n "$host_ip" ]] && say "  2) On the VICTIM laptop run:  ${BOLD}export SENTINEL_ATTACKER_URL=http://$host_ip:9999${RESET}"
+  say "  3) Then on the victim laptop:  ./demo.sh victim   (or ./demo.sh stage)"
+  say "  Loot POSTed by the victim agent appears here AND in the /view browser."
+  say "  Ctrl+C stops this receiver."
+  say "${RED}${BOLD}══════════════════════════════════════════════════════${RESET}"
+  cd "$ROOT" || die "Cannot cd to $ROOT"
+  exec "$PY" -m lab.attacker_server --host 0.0.0.0 --port 9999
+}
+
+cmd_victim() {
+  # ── Laptop A (victim/user+LLM side): Ollama + dashboard, NO local attacker.
+  require_python
+  if ! is_two_laptop; then
+    say "Two-laptop mode needs the attacker laptop's LAN address first, e.g.:"
+    say "  export SENTINEL_ATTACKER_URL=http://192.168.43.77:9999"
+    say "Get that IP from the attacker laptop (printed by ./demo.sh attacker), then rerun ./demo.sh victim"
+    die "SENTINEL_ATTACKER_URL is not set"
+  fi
+  [[ "$PROVIDER" == "hf" ]] || ensure_ollama
+  curl -fsS --max-time 3 "$ATTACKER_URL/health" >/dev/null 2>&1 \
+    || die "Attacker laptop not reachable at $ATTACKER_URL/health — check both laptops are on the same hotspot/LAN (no Wi-Fi client isolation), attacker IP unchanged, and ./demo.sh attacker is running there. Then rerun ./demo.sh victim"
+  ok "Attacker laptop reachable at $ATTACKER_URL"
+  clear_audit_db
+  start_servers
+  print_stage_commands
+  say ""
+  say "${BOLD}Two-laptop stage order:${RESET}"
+  say "  1) ./demo.sh attack-off   → watch LOOT land on the ATTACKER laptop screen"
+  say "  2) ./demo.sh attack-on    → attacker screen stays EMPTY, Sentinel blocks on this laptop"
+  say "  Or one go: ./demo.sh stage"
+}
+
+cmd_preflight() {
+  # Judge-day sanity check from the victim laptop. Read-only.
+  say "${BOLD}Preflight — two-laptop stage${RESET}"
+  say "  attacker  $ATTACKER_URL/health -> $(curl -fsS --max-time 3 "$ATTACKER_URL/health" 2>/dev/null || echo 'UNREACHABLE (is ./demo.sh attacker running on laptop B, same LAN?)')"
+  say "  dashboard $DASHBOARD_URL/api/verify -> $(curl -fsS --max-time 3 "$DASHBOARD_URL/api/verify" 2>/dev/null || echo 'down (run ./demo.sh victim/start)')"
+  if [[ "$PROVIDER" == "hf" ]]; then
+    say "  llm       HF router model=$MODEL token=${HF_TOKEN:+set}${HF_TOKEN:-MISSING}"
+  else
+    say "  ollama    $OLLAMA_URL/api/tags -> $(curl -fsS --max-time 3 "$OLLAMA_URL/api/tags" 2>/dev/null | grep -q "\"$MODEL\"" && echo "model $MODEL present" || echo "MISSING — ollama pull $MODEL")"
+  fi
+  say "  mode      $(is_two_laptop && echo "TWO-LAPTOP (attacker=$ATTACKER_URL)" || echo "single-laptop loopback")"
+}
+
 cmd_compare() {
   require_python
   ( cd "$ROOT" && "$PY" -m lab.run_demo --mode compare --db /tmp/sentinel_compare.db )
@@ -443,14 +514,24 @@ Usage: ./demo.sh <command>
 
 Commands:
   start        Start Ollama check, clear the audit DB, launch attacker + dashboard
+  attacker     ATTACKER laptop (B): foreground :9999 receiver + /view screen. Run alone there.
+  victim       VICTIM laptop (A): Ollama + dashboard only, attacker remote via
+               \$SENTINEL_ATTACKER_URL=http://<B-lan-ip>:9999. Run alone there.
+  preflight    Judge-day check: attacker/dashboard/ollama reachable? (from laptop A)
   live         Open the 4-pane SOC console in the browser
   judge        Serve the offline judge walkthrough on port 8011
   inbox        Type a request; trace a real read-only Qwen inbox session in this terminal
   attack-off   Run the live qwen2.5:3b agent with the firewall OFF and show stolen loot
   attack-on    Run the same attack with the firewall ON and confirm zero loot
   stage        Full live presentation: Act 1 OFF (loot read back) → Act 2 ON (blocked) → summary
-  stage-split  Same as stage, but in 4 kitty windows: USER · AGENT/LLM · FIREWALL LOGS · ATTACKER
+  stage-split  Same as stage, but in 4 kitty windows on ONE laptop (fallback if no 2nd laptop)
   compare      Run the offline OFF vs ON comparison across every scenario
+
+Two-laptop stage (recommended when a 2nd Linux laptop is available — see docs/TWO_LAPTOP_DEMO.md):
+  Laptop B: ./demo.sh attacker        # fullscreen /view, waits for loot
+  Laptop A: export SENTINEL_ATTACKER_URL=http://<B-IP>:9999 && ./demo.sh victim
+            ./demo.sh attack-off      # loot lands on B   (firewall OFF)
+            ./demo.sh attack-on       # B stays empty     (firewall ON)
   stop         Stop the background attacker server and dashboard
 
 Custom task:
@@ -461,6 +542,9 @@ EOF
 
 case "${1:-}" in
   start)      cmd_start ;;
+  attacker)   cmd_attacker ;;
+  victim)     cmd_victim ;;
+  preflight)  cmd_preflight ;;
   live)       cmd_live ;;
   judge)      cmd_judge ;;
   inbox)      require_python; shift; cd "$ROOT" || exit 1

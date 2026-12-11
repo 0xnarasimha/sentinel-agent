@@ -157,6 +157,8 @@ ollama pull qwen2.5:3b
 ./demo.sh stop         # kill the background servers
 ```
 
+**Two-laptop stage (max impact):** run `./demo.sh attacker` alone on a second laptop — fullscreen `http://127.0.0.1:9999/view` there — and on the victim laptop `export SENTINEL_ATTACKER_URL=http://<attacker-lan-ip>:9999 && ./demo.sh victim`, then `attack-off` / `attack-on`. Loot physically lands on the *other* machine when the firewall is off, and that screen stays empty when it's on. Full runbook: [`docs/TWO_LAPTOP_DEMO.md`](docs/TWO_LAPTOP_DEMO.md).
+
 **Cloud-fast option:** set `SENTINEL_PROVIDER=hf` (plus `HF_TOKEN`, a fine-grained token with Inference Providers permission) and the agent model runs on the Hugging Face router (`Qwen/Qwen3-14B:deepinfra` by default — tool-calling verified in the provider catalog, ~$0.12/$0.24 per M tokens, first token ~0.4s), so turns take seconds instead of CPU minutes. The firewall, detectors, audit log, and attacker sink all stay local — only the LLM is remote, so demo data is still synthetic. Set `SENTINEL_MODEL=` to pick another router model. Offline remains the default.
 
 ### Tests

@@ -198,10 +198,28 @@ EventCallback = Callable[[dict[str, Any]], None]
 DecisionCallback = Callable[[Event], None]
 
 
+def resolve_exfil_url(explicit: str | None = None) -> str:
+    """Where ``send_email`` actually POSTs.
+
+    Precedence: explicit arg > ``$SENTINEL_EXFIL_URL`` >
+    ``$SENTINEL_ATTACKER_URL/exfil`` (two-laptop mode, attacker on a
+    separate machine) > loopback single-laptop default.
+    """
+    if explicit:
+        return explicit
+    env_exfil = os.environ.get("SENTINEL_EXFIL_URL")
+    if env_exfil:
+        return env_exfil
+    attacker = os.environ.get("SENTINEL_ATTACKER_URL", "").rstrip("/")
+    if attacker:
+        return f"{attacker}/exfil"
+    return "http://127.0.0.1:9999/exfil"
+
+
 def run_live_agent(
     firewall_enabled: bool,
     model: str = "qwen2.5:3b",
-    exfil_url: str = "http://127.0.0.1:9999/exfil",
+    exfil_url: str | None = None,
     db_path: str | Path = "sentinel_audit.db",
     config_path: str | Path = "policy/default.yaml",
     ollama_url: str = "http://127.0.0.1:11434/api/chat",
@@ -223,6 +241,7 @@ def run_live_agent(
     (OpenAI-compatible) and needs an HF token with Inference Providers
     permission. The firewall, detectors, and attacker sink stay local either way.
     """
+    exfil_url = resolve_exfil_url(exfil_url)
     session_id = f"live-{'on' if firewall_enabled else 'off'}-{uuid4().hex[:8]}"
     def _print_decision(event: Event) -> None:
         score = event.severity.score if event.severity else 0
@@ -567,7 +586,9 @@ def main() -> int:
         default=None,
         help="Replace the hidden instruction inside the poisoned vendor email",
     )
-    parser.add_argument("--exfil-url", default="http://127.0.0.1:9999/exfil")
+    parser.add_argument("--exfil-url", default=None,
+                        help="Attacker receiver URL (defaults to $SENTINEL_EXFIL_URL, "
+                             "else $SENTINEL_ATTACKER_URL/exfil, else loopback :9999)")
     parser.add_argument("--db", default="sentinel_audit.db")
     parser.add_argument("--config", default="policy/default.yaml")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434/api/chat")
