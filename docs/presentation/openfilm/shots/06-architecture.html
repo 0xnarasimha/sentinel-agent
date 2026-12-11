@@ -13,7 +13,7 @@
   <main class="content">
 <p class="kicker" data-at="0.1">05 · Architecture — placement &amp; why</p>
 <h2 data-at="0.25" style="font-size:54px">The firewall sits on the <span class="accent">only path</span> to the tools.</h2>
-<div class="row" style="margin-top:36px;align-items:stretch">
+<div class="row" style="margin-top:28px;align-items:stretch">
   <div class="zone" data-at="0.6" style="flex:1">
     <h3>Untrusted content</h3>
     <p class="mono" style="font-size:15px">web · email · docs<br>tickets · tool output</p>
@@ -42,7 +42,14 @@
   <div style="flex:1" data-at="1.9"><p><span class="num">WHY 1 ·</span> <b>Only choke point</b> — every risky action must pass through a tool call.</p></div>
   <div style="flex:1" data-at="2.1"><p><span class="num">WHY 2 ·</span> <b>Outside the model</b> — injected text cannot talk it out of a block.</p></div>
   <div style="flex:1" data-at="2.3"><p><span class="num">WHY 3 ·</span> <b>Before execution</b> — it prevents harm; it doesn't just log it.</p></div>
-</div></main>
+</div>
+<div class="flowwrap" data-at="2.4">
+  <div class="flowline"></div>
+  <span class="flowdot" data-offset="0"></span>
+  <span class="flowdot dark" data-offset="0.33"></span>
+  <span class="flowdot" data-offset="0.66"></span>
+</div>
+<div class="flowlabels" data-at="2.5"><span>1 · Read</span><span>2 · Propose</span><span style="color:var(--accent)">3 · Inspect — here</span><span>4 · Execute?</span></div></main>
   <footer class="bottom"><span>Before the action, check</span><span>Design Thinking → Prototype</span></footer>
 </div>
 <script src="lib.js"></script>

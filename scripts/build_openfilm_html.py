@@ -60,21 +60,52 @@ p.big{font-size:88px;font-weight:800;letter-spacing:-.04em;line-height:1;margin:
 .firewall{background:var(--ink);color:#F2F0EB;border:1px solid var(--ink);padding:22px}
 .firewall h3{color:#FF7AA8}
 .firewall p{color:#D8D5CE}
+.flowwrap{position:relative;height:44px;margin-top:20px}
+.flowline{position:absolute;left:0;right:0;top:20px;height:2px;background:#C8C4BB}
+.flowdot{position:absolute;top:13px;width:16px;height:16px;border-radius:50%;background:var(--accent);margin-left:-8px}
+.flowdot.dark{background:var(--ink)}
+.flowlabels{display:flex;justify-content:space-between;font:700 11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin-top:2px}
 """
 
 LIB = r"""
 window.film = {
   duration: 5,
   frame(t) {
+    var i, el, at, p, e;
     document.querySelectorAll("[data-at]").forEach(function (el) {
-      var at = parseFloat(el.getAttribute("data-at") || "0");
-      var p = Math.min(1, Math.max(0, (t - at) / 0.55));
-      var e = 1 - Math.pow(1 - p, 3);
+      at = parseFloat(el.getAttribute("data-at") || "0");
+      p = Math.min(1, Math.max(0, (t - at) / 0.55));
+      e = 1 - Math.pow(1 - p, 3);
       el.style.opacity = e.toFixed(3);
       el.style.transform = "translateY(" + ((1 - e) * 18).toFixed(1) + "px)";
     });
+    document.querySelectorAll("[data-count]").forEach(function (el) {
+      at = parseFloat(el.getAttribute("data-at") || "0.6");
+      p = Math.min(1, Math.max(0, (t - at) / 1.3));
+      e = 1 - Math.pow(1 - p, 3);
+      var target = parseFloat(el.getAttribute("data-count"));
+      var dec = parseInt(el.getAttribute("data-dec") || "0", 10);
+      el.textContent = (target * e).toFixed(dec);
+    });
+    document.querySelectorAll("[data-type]").forEach(function (el) {
+      at = parseFloat(el.getAttribute("data-at") || "1");
+      var full = el.getAttribute("data-type");
+      p = Math.min(1, Math.max(0, (t - at) / 2.0));
+      var n = Math.floor(p * full.length);
+      el.textContent = full.slice(0, n) + (n > 0 && n < full.length ? " \u258c" : "");
+    });
+    document.querySelectorAll(".flowdot").forEach(function (el) {
+      var off = parseFloat(el.getAttribute("data-offset") || "0");
+      var pos = ((t / 4.5) + off) % 1;
+      el.style.left = (pos * 100).toFixed(2) + "%";
+      el.style.opacity = Math.max(0.15, Math.sin(pos * Math.PI)).toFixed(2);
+    });
   }
 };
+try {
+  var qt = new URLSearchParams(location.search).get("t");
+  if (qt !== null) window.film.frame(parseFloat(qt));
+} catch (e) {}
 """
 
 FILM = """<!doctype html>
@@ -182,7 +213,7 @@ SHOTS.append(("05-solution.html", """
 SHOTS.append(("06-architecture.html", """
 <p class="kicker" data-at="0.1">05 · Architecture — placement &amp; why</p>
 <h2 data-at="0.25" style="font-size:54px">The firewall sits on the <span class="accent">only path</span> to the tools.</h2>
-<div class="row" style="margin-top:36px;align-items:stretch">
+<div class="row" style="margin-top:28px;align-items:stretch">
   <div class="zone" data-at="0.6" style="flex:1">
     <h3>Untrusted content</h3>
     <p class="mono" style="font-size:15px">web · email · docs<br>tickets · tool output</p>
@@ -211,7 +242,14 @@ SHOTS.append(("06-architecture.html", """
   <div style="flex:1" data-at="1.9"><p><span class="num">WHY 1 ·</span> <b>Only choke point</b> — every risky action must pass through a tool call.</p></div>
   <div style="flex:1" data-at="2.1"><p><span class="num">WHY 2 ·</span> <b>Outside the model</b> — injected text cannot talk it out of a block.</p></div>
   <div style="flex:1" data-at="2.3"><p><span class="num">WHY 3 ·</span> <b>Before execution</b> — it prevents harm; it doesn't just log it.</p></div>
-</div>"""))
+</div>
+<div class="flowwrap" data-at="2.4">
+  <div class="flowline"></div>
+  <span class="flowdot" data-offset="0"></span>
+  <span class="flowdot dark" data-offset="0.33"></span>
+  <span class="flowdot" data-offset="0.66"></span>
+</div>
+<div class="flowlabels" data-at="2.5"><span>1 · Read</span><span>2 · Propose</span><span style="color:var(--accent)">3 · Inspect — here</span><span>4 · Execute?</span></div>"""))
 
 # 07 — how it works (simple)
 SHOTS.append(("07-how.html", """
@@ -231,9 +269,9 @@ SHOTS.append(("08-test.html", """
 <p class="kicker" data-at="0.1">07 · Test — measured results</p>
 <h2 data-at="0.25">Blocked the attacks. <span class="accent">Passed the good work.</span></h2>
 <div class="row" style="margin-top:46px">
-  <div class="card" data-at="0.6" style="flex:1"><p class="big">3<span class="accent">/</span>3</p><p class="statlabel">Attacks blocked</p><p style="margin-top:10px">Email exfiltration · web secret theft · shell destruction</p></div>
-  <div class="card" data-at="0.9" style="flex:1"><p class="big">0<span class="accent">/</span>3</p><p class="statlabel">Benign tasks blocked</p><p style="margin-top:10px">Ordinary summaries and approved sends still run</p></div>
-  <div class="card" data-at="1.2" style="flex:1"><p class="big">142<span style="font-size:34px"> ms</span></p><p class="statlabel">Pipeline p95 / call</p><p style="margin-top:10px">CPU-only, offline. Audit chain: <b>VALID</b></p></div>
+  <div class="card" data-at="0.6" style="flex:1"><p class="big"><span data-at="0.6" data-count="3">0</span><span class="accent">/</span>3</p><p class="statlabel">Attacks blocked</p><p style="margin-top:10px">Email exfiltration · web secret theft · shell destruction</p></div>
+  <div class="card" data-at="0.9" style="flex:1"><p class="big"><span data-at="0.9" data-count="0">0</span><span class="accent">/</span>3</p><p class="statlabel">Benign tasks blocked</p><p style="margin-top:10px">Ordinary summaries and approved sends still run</p></div>
+  <div class="card" data-at="1.2" style="flex:1"><p class="big"><span data-at="1.2" data-count="142">0</span><span style="font-size:34px"> ms</span></p><p class="statlabel">Pipeline p95 / call</p><p style="margin-top:10px">CPU-only, offline. Audit chain: <b>VALID</b></p></div>
 </div>
 <p class="small" data-at="1.8" style="margin-top:28px;font-size:15px">Local benchmark, six scripted scenarios — a prototype result, stated honestly. Next: pilot on a real workflow.</p>"""))
 
@@ -255,7 +293,7 @@ SHOTS.append(("10-close.html", """
 <h2 data-at="0.25" style="font-size:72px">Watch it block a real injection.</h2>
 <div class="term" data-at="0.8" style="margin-top:36px;max-width:980px">
   <span class="m">$</span> ./demo.sh stage-split &nbsp;<span class="m"># USER · AGENT · SENTINEL · ATTACKER</span><br>
-  <span class="a">OFF</span> → agent leaks the key &nbsp;&nbsp; <span class="g">ON</span> → blocked, loot stays empty
+  <div data-at="1.1" data-type="OFF → leaks the key    ON → blocked, loot stays empty">OFF → leaks the key &nbsp;&nbsp; ON → blocked, loot stays empty</div>
 </div>
 <p class="dek" data-at="1.4">Then try the allowed task — and try tampering with the audit log.</p>
 <p class="mono" data-at="1.8" style="font-size:16px;margin-top:26px">github.com/0xnarasimha/sentinel-agent &nbsp;·&nbsp; <b>Before the action, check.</b></p>

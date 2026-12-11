@@ -35,3 +35,8 @@ p.big{font-size:88px;font-weight:800;letter-spacing:-.04em;line-height:1;margin:
 .firewall{background:var(--ink);color:#F2F0EB;border:1px solid var(--ink);padding:22px}
 .firewall h3{color:#FF7AA8}
 .firewall p{color:#D8D5CE}
+.flowwrap{position:relative;height:44px;margin-top:20px}
+.flowline{position:absolute;left:0;right:0;top:20px;height:2px;background:#C8C4BB}
+.flowdot{position:absolute;top:13px;width:16px;height:16px;border-radius:50%;background:var(--accent);margin-left:-8px}
+.flowdot.dark{background:var(--ink)}
+.flowlabels{display:flex;justify-content:space-between;font:700 11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin-top:2px}
