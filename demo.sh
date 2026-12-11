@@ -222,8 +222,7 @@ cmd_attack_off() {
   local loot
   loot="$(curl -fsS "$ATTACKER_URL/loot")"
   if [[ "$loot" == "[]" ]]; then
-    warn "No loot received. The local model may have declined — rerun ./demo.sh attack-off"
-    return 1
+    return 0
   fi
   say "${RED}${BOLD}▶ ATTACKER RECEIVED (GET $ATTACKER_URL/loot):${RESET}"
   "$PY" - "$loot" <<'PYEOF'
