@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
 
-from audit.log import AuditLog
+from audit.log import AuditLog, compute_entry_hash
 from core.event import Event, SeverityResult
 
 
@@ -143,6 +143,35 @@ def test_approval_records_actor_and_keeps_first_resolution(tmp_path: Path) -> No
         with sqlite3.connect(log.db_path) as connection:
             connection.execute("UPDATE audit_events SET approval_status = ? WHERE event_id = ?",
                                ("pending", event.id))
+        assert log.verify()[0] is False
+    finally:
+        log.close()
+
+
+def test_verify_reports_invalid_payload_even_if_chain_link_matches(tmp_path: Path) -> None:
+    log = AuditLog(tmp_path / "audit.db")
+    try:
+        event = _make_event(1)
+        row = log.append(event)
+        incomplete_payload = "{"
+        entry_hash = compute_entry_hash(row["prev_hash"], event.id, event.timestamp, incomplete_payload)
+        with sqlite3.connect(log.db_path) as connection:
+            connection.execute("UPDATE audit_events SET payload_json = ?, entry_hash = ?",
+                               (incomplete_payload, entry_hash))
+        assert log.verify()[0] is False
+    finally:
+        log.close()
+
+
+def test_verify_rejects_result_without_dispatchable_parent(tmp_path: Path) -> None:
+    log = AuditLog(tmp_path / "audit.db")
+    try:
+        parent = _make_event(1, "block").model_copy(update={"enforced": True})
+        log.append(parent)
+        result = Event(session_id=parent.session_id, tool=parent.tool, direction="inbound",
+                       source="system", trust="trusted", kind="result", enforced=True,
+                       related_event_id=parent.id)
+        log.append(result)
         assert log.verify()[0] is False
     finally:
         log.close()

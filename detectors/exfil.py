@@ -95,17 +95,20 @@ def detect_exfil(event: Event, config: FirewallConfig) -> list[Finding]:
                 if not _is_allowed_domain(dest, config.allowed_domains):
                     untrusted_dests.append(dest)
 
-        if untrusted_dests:
+        scoped = event.user_authorized is not None
+        if untrusted_dests or (scoped and not destinations):
+            reason = (
+                f"Outbound '{event.tool}' targets an unallowlisted external destination."
+                if destinations else f"Outbound '{event.tool}' has no verifiable allowlisted destination."
+            )
             findings.append(
                 Finding(
                     detector="exfil",
                     rule_id="external_untrusted_destination",
                     severity_hint="High",
                     confidence=0.90,
-                    hard_block=False,
-                    reason=(
-                        f"Outbound '{event.tool}' targets an unallowlisted external destination."
-                    ),
+                    hard_block=scoped,
+                    reason=reason,
                 )
             )
 

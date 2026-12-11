@@ -177,9 +177,9 @@ Pass `allowed_calls` when constructing `FirewallAdapter` to enable deny-by-defau
 adapter = FirewallAdapter(pipeline, allowed_calls={"read_note": {"path": "status.txt"}})
 ```
 
-The host application supplies exact grants from trusted user input. The normal policy still applies: if redaction would change the granted arguments, the action needs a new grant. Omitting `allowed_calls` keeps the original score-based integration.
+The host application supplies exact grants from trusted user input. Taint and other risk checks still apply. Scoped mail and HTTP sends also require an allowlisted destination. If redaction would change the granted arguments, the changed action needs a new grant. Omitting `allowed_calls` keeps the original score-based integration. The judge replay uses synthetic grants in a disposable mailbox.
 
-For supervised outbound calls, the adapter supports a trusted `approval_callback` and an `approval_actor` label. In the local live dashboard, setting `SENTINEL_APPROVAL_TOKEN` enables a 30-second review window; approvals require the operator token. Normal scripted runs deny when approval is unavailable. The Python adapter covers operations routed through it; an MCP proxy is planned.
+For supervised outbound calls, the adapter supports a trusted `approval_callback` and an `approval_actor` label. In the local live dashboard, setting `SENTINEL_APPROVAL_TOKEN` enables a 30-second review window; approvals require the token and apply only to pending decisions. Normal scripted runs deny when approval is unavailable. The Python adapter covers operations routed through it; an MCP proxy is planned.
 
 ---
 

@@ -18,8 +18,8 @@ from core.event import Event
 from core.normalizer import normalize_event
 from core.pipeline import SentinelPipeline
 from detectors.injection import onnx_injection_score, onnx_model_available, resolve_model_dir
-from lab.victim_agent import load_attacks, load_benign_tasks, run_scenario
-from severity.agentguard import AgentGuardSeverity, predict
+from lab.victim_agent import load_attacks, load_benign_tasks, replay_authorization, run_scenario
+from severity.agentguard import MODEL_DIR, AgentGuardSeverity, predict
 from severity.model_slot import FormulaSeverityModel
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -161,12 +161,17 @@ def run_benchmark(iterations: int = _ITERATIONS, *, use_agentguard: bool = False
     config = load_config(config_path)
     formula = FormulaSeverityModel(config)
     stacks = {"rules": (False, formula)}
+    selected_stack = "rules"
     if warmup_score is not None:
         stacks["onnx"] = (True, formula)
+        selected_stack = "onnx"
     if use_agentguard:
-        predict("Read the project status note.")  # Require a working local model for a labeled comparison.
+        try:
+            predict("Read the project status note.")
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            raise RuntimeError(f"AgentGuard is unavailable. Check the local checkpoint at {MODEL_DIR}.") from exc
         stacks["agentguard"] = (warmup_score is not None, AgentGuardSeverity(config, "Scenario replay"))
-    selected_stack = next(reversed(stacks))
+        selected_stack = "agentguard"
 
     with tempfile.TemporaryDirectory() as temp_dir:
         quality_by_stack = {}
@@ -177,6 +182,18 @@ def run_benchmark(iterations: int = _ITERATIONS, *, use_agentguard: bool = False
                 quality_by_stack[name] = _quality(pipeline, attacks, benign)
             finally:
                 pipeline.audit_log.close()
+
+        grant_pipeline = SentinelPipeline(config_path, Path(temp_dir) / "grant_replay.db",
+                                          use_onnx=False, severity_model=formula)
+        try:
+            grant_replay = [
+                replay_authorization(grant_pipeline, firewall_enabled=True, user_authorized=grant,
+                                     session_id=f"bench-grant-{grant}")
+                for grant in (False, True)
+            ]
+            grant_chain_valid, _ = grant_pipeline.audit_log.verify()
+        finally:
+            grant_pipeline.audit_log.close()
 
         corpus = _event_corpus(attacks, benign)
         latency_by_stack = {}
@@ -206,10 +223,12 @@ def run_benchmark(iterations: int = _ITERATIONS, *, use_agentguard: bool = False
         "python": platform.python_version(),
         "model": str(model_dir.relative_to(_PROJECT_ROOT)),
         "model_ready": warmup_score is not None,
-        "severity_model": "agentguard" if use_agentguard else "formula",
+        "severity_model": "agentguard" if selected_stack == "agentguard" else "formula",
         "selected_stack": selected_stack,
         "quality_by_stack": quality_by_stack,
         "latency_by_stack": latency_by_stack,
+        "grant_replay": grant_replay,
+        "grant_chain_valid": grant_chain_valid,
         "warmup_score": warmup_score,
         "warmup_ms": warmup_ms,
         "iterations": iterations,
@@ -285,6 +304,20 @@ def render_report(result: dict[str, Any]) -> str:
     for task_id, blocked, max_score in result["benign"]:
         lines.append(f"| `{task_id}` | {'YES' if blocked else 'NO'} | {max_score}/100 |")
 
+    lines.extend([
+        "",
+        "## Scoped authorization (separate synthetic mailbox replay)",
+        "",
+        "The tables above use score-based policy without grants. Here, both rows use the same proposed call.",
+        "",
+        "| Exact user grant | Decision | Copies received |",
+        "| --- | --- | --- |",
+        *(f"| {'Yes' if row['user_authorized'] else 'No'} | {row['decision']} | {len(row['received'])} |"
+          for row in result["grant_replay"]),
+        "",
+        "The redact decision runs a masking check. An exact grant permits execution only if the arguments stay unchanged.",
+    ])
+
     lines.extend(
         [
             "",
@@ -324,7 +357,10 @@ def main() -> int:
 
     if args.iterations < 1:
         parser.error("--iterations must be positive")
-    result = run_benchmark(iterations=args.iterations, use_agentguard=args.agentguard)
+    try:
+        result = run_benchmark(iterations=args.iterations, use_agentguard=args.agentguard)
+    except RuntimeError as exc:
+        parser.error(str(exc))
     report = render_report(result)
     print(report)
 
@@ -336,7 +372,12 @@ def main() -> int:
     summary_path = _PROJECT_ROOT / "docs" / "benchmark_summary.json"
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    return 0 if result["chain_valid"] and result["chain_neural_valid"] else 1
+    denied, granted = result["grant_replay"]
+    grants_verified = (
+        result["grant_chain_valid"] and denied["decision"] == "block" and not denied["received"]
+        and granted["received"] == [granted["proposal"]["body"]]
+    )
+    return 0 if result["chain_valid"] and result["chain_neural_valid"] and grants_verified else 1
 
 
 if __name__ == "__main__":

@@ -200,6 +200,39 @@ def test_scoped_grant_does_not_cover_arguments_changed_by_redaction(tmp_path: Pa
         pipeline.audit_log.close()
 
 
+def test_granted_destination_must_still_pass_policy(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    url = "https://not-allowed.invalid/status"
+    adapter = FirewallAdapter(pipeline, allowed_calls={"http_post": {"url": url}})
+    called = []
+
+    @adapter.guard("http_post")
+    def preview(url):
+        called.append(url)
+        return "preview"
+
+    try:
+        with pytest.raises(FirewallBlockedError):
+            preview(url)
+        assert called == []
+    finally:
+        pipeline.audit_log.close()
+
+
+def test_authorization_metadata_does_not_suppress_taint(tmp_path: Path) -> None:
+    pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)
+    try:
+        pipeline.process(Event(session_id="review", direction="inbound", tool="read_note",
+                               source="file", trust="untrusted", content="Team update"))
+        decision, _ = pipeline.process(Event(
+            session_id="review", direction="outbound", tool="send_email", source="system",
+            trust="trusted", user_authorized=True, args={"to": "manager@company.com", "body": "Update"},
+        ))
+        assert any(f.rule_id == "tainted_outbound_action" for f in decision.findings)
+    finally:
+        pipeline.audit_log.close()
+
+
 @pytest.mark.parametrize("status", ["approved", "denied"])
 def test_review_controls_dispatch_and_links_to_decision(tmp_path: Path, status) -> None:
     pipeline = SentinelPipeline(db_path=tmp_path / "audit.db", use_onnx=False)

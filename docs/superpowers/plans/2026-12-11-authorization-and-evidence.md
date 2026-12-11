@@ -38,4 +38,6 @@ Keep existing tool decorators compatible. Keep the judge replay offline with an 
 
 - [x] Add and run the judge API test for identical proposals with distinct authorization; test explicit benchmark mode selection.
 - [x] Update the replay, stage script, and benchmark reporting. Reuse one synthetic proposal and observe the actual mock mailbox state.
-- [ ] Run the full suite, review the diff, and rerun the benchmark.
+- [x] Run the full suite, review the diff, and rerun the benchmark.
+
+The independent review prompted a follow-up: retain taint checks for granted calls, require approved destinations for scoped egress, validate audit payloads and outcome links, and measure scoped authorization separately from score-based fixtures.

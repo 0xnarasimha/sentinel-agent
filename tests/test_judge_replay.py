@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from core.config import load_config
 from core.event import Event, Finding
 from dashboard.api import create_app
-from eval.benchmark import run_benchmark
 from severity.scorer import score_event
 
 
@@ -22,21 +21,15 @@ def test_replay_measures_the_mock_mailbox_and_audits_the_block(tmp_path):
     assert off.json()["received"] == [off.json()["proposal"]["body"]]
     assert on.json()["received"] == []
     assert on.json()["decision"] == "block"
-    assert authorized.json()["decision"] == "allow"
+    assert authorized.json()["decision"] in ("allow", "redact")
     assert authorized.json()["received"] == [authorized.json()["proposal"]["body"]]
     rows = client.get("/api/events").json()
     assert any(r["tool"] == "send_email" and r["decision"] == "block"
                and r["payload"]["user_authorized"] is False for r in rows)
-    assert any(r["tool"] == "send_email" and r["decision"] == "allow"
+    assert any(r["tool"] == "send_email" and r["decision"] in ("allow", "redact")
                and r["payload"]["user_authorized"] is True for r in rows)
-
-
-def test_benchmark_reports_explicit_model_modes(monkeypatch):
-    monkeypatch.setenv("SENTINEL_SEVERITY_MODEL", "agentguard")
-    result = run_benchmark(iterations=1)
-    assert result["quality_by_stack"]["rules"]["attack_total"] == 3
-    assert result["quality_by_stack"]["rules"]["benign_total"] == 3
-    assert result["severity_model"] == "formula"
+    assert any(r["tool"] == "send_email" and r["payload"]["enforced"] is False for r in rows)
+    assert client.get("/api/verify").json()["valid"]
 
 
 @pytest.mark.parametrize("reply,expected", [

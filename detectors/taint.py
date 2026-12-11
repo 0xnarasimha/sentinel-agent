@@ -36,10 +36,7 @@ class TaintTracker:
                 sources.append(descriptor)
             return []
 
-        # A trusted grant binds the exact arguments, so earlier untrusted data
-        # cannot have changed this action. Independent exfil and rule checks still run.
-        if (event.direction == "outbound" and event.user_authorized is not True
-                and event.tool in _HIGH_IMPACT_OUTBOUND_TOOLS):
+        if event.direction == "outbound" and event.tool in _HIGH_IMPACT_OUTBOUND_TOOLS:
             sources = self._tainted_sources.get(event.session_id)
             if sources:
                 joined = ", ".join(sources)

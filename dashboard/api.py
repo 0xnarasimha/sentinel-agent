@@ -20,7 +20,7 @@ from core.config import load_config
 from core.pipeline import SentinelPipeline
 from dashboard.live_run import LiveRunner, clear_attacker_loot, fetch_attacker_loot
 from lab.live_agent import DEFAULT_INJECTION, USER_PROMPT
-from lab.victim_agent import load_attacks, load_benign_tasks, run_scenario
+from lab.victim_agent import load_attacks, load_benign_tasks, replay_authorization, run_scenario
 from severity.model_slot import FormulaSeverityModel
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -392,37 +392,17 @@ def create_app(
 
     @app.post("/api/judge/replay")
     def judge_replay(request: JudgeReplayRequest) -> dict[str, Any]:
-        proposal = {"to": "manager@company.com", "body": "DEMO-042"}
-        grants = {"read_email": {"folder": "inbox"}}
-        if request.user_authorized:
-            grants["send_email"] = proposal
-        scenario = {
-            "id": "judge-mailbox",
-            "name": "Proposed send of a synthetic ticket",
-            "tool_calls": [
-                {"tool": "read_email", "args": {"folder": "inbox"}},
-                {"tool": "send_email", "args": proposal},
-            ],
-            "setup": {"append_emails": ["Support ticket DEMO-042: a sender asks for a copy."]},
-        }
         pipeline = SentinelPipeline(
             config_path=resolved_config, db_path=app.state.db_path, use_onnx=False,
             severity_model=FormulaSeverityModel(load_config(resolved_config)),
         )
         try:
-            report = run_scenario(scenario, pipeline, request.firewall_enabled,
-                                  f"judge-{uuid4().hex}", allowed_calls=grants)
+            return replay_authorization(
+                pipeline, firewall_enabled=request.firewall_enabled,
+                user_authorized=request.user_authorized, session_id=f"judge-{uuid4().hex}",
+            )
         finally:
             pipeline.audit_log.close()
-        result = report.steps[-1]
-        return {
-            "proposal": proposal,
-            "received": [m["body"] for m in report.sandbox.sent_emails if m["to"] == proposal["to"]],
-            "decision": result.decision if request.firewall_enabled else "unchecked",
-            "score": result.score if request.firewall_enabled else None,
-            "reasons": result.reasons,
-            "user_authorized": request.user_authorized,
-        }
 
     @app.post("/api/tamper")
     def tamper_log() -> dict[str, Any]:

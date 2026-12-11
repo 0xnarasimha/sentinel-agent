@@ -36,7 +36,8 @@ const runChecks = [
   },
   async () => {
     const run = await request("/api/judge/replay", { firewall_enabled: true, user_authorized: true });
-    if (run.decision !== "allow" || run.received.length !== 1 || run.received[0] !== run.proposal.body) {
+    if (!["allow", "redact"].includes(run.decision)
+        || run.received.length !== 1 || run.received[0] !== run.proposal.body) {
       throw new Error("This run did not confirm the authorized ticket reached the mailbox.");
     }
     return { badge: "ALLOWED · 1 RECEIVED", detail: `The user granted this exact send. ${run.proposal.to} received ${run.received[0]}.` };

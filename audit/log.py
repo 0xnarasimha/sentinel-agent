@@ -192,8 +192,10 @@ class AuditLog:
             ).fetchall()
 
         expected_prev = GENESIS_HASH
-        approval_rows: dict[str, sqlite3.Row] = {}
+        approval_rows: dict[str, tuple[sqlite3.Row, bool]] = {}
         resolutions: dict[str, str] = {}
+        outbound_decisions: dict[str, tuple[sqlite3.Row, bool | None]] = {}
+        outcomes: set[str] = set()
         for row in rows:
             seq = row["seq"]
             if row["prev_hash"] != expected_prev:
@@ -213,30 +215,54 @@ class AuditLog:
                     f"Tampering detected at seq {seq}: entry_hash mismatch.",
                 )
             expected_prev = row["entry_hash"]
-            payload = json.loads(row["payload_json"])
+            try:
+                payload = json.loads(row["payload_json"])
+            except (ValueError, TypeError):
+                return False, f"Unparseable audit payload at seq {seq}."
+            if not isinstance(payload, dict):
+                return False, f"Invalid audit payload at seq {seq}."
             kind = payload.get("kind")
             if kind is not None:
                 for column in ("session_id", "tool", "direction"):
                     if row[column] != payload.get(column):
                         return False, f"Audit metadata mismatch at seq {seq}: {column}."
                 severity = payload.get("severity") or {}
+                if not isinstance(severity, dict):
+                    return False, f"Invalid severity data at seq {seq}."
                 if (row["decision"], row["score"], row["label"]) != (
                     payload.get("decision") or "allow", severity.get("score", 0),
                     severity.get("label", "Low"),
                 ):
                     return False, f"Audit decision mismatch at seq {seq}."
             if row["decision"] == "approve" and (kind is None or kind == "decision"):
-                approval_rows[row["event_id"]] = row
+                approval_rows[row["event_id"]] = (row, kind is None)
+            if kind == "decision" and row["direction"] == "outbound":
+                outbound_decisions[row["event_id"]] = (row, payload.get("enforced"))
             if kind == "approval":
                 parent = payload.get("related_event_id")
                 resolution = payload.get("resolution")
-                if parent not in approval_rows or parent in resolutions or resolution not in ("approved", "denied"):
+                if (not isinstance(parent, str) or parent not in approval_rows or parent in resolutions
+                        or resolution not in ("approved", "denied")):
                     return False, f"Invalid approval record at seq {seq}."
                 resolutions[parent] = resolution
+            if kind in ("result", "execution_error"):
+                parent_id = payload.get("related_event_id")
+                if not isinstance(parent_id, str) or parent_id not in outbound_decisions or parent_id in outcomes:
+                    return False, f"Invalid outcome link at seq {seq}."
+                parent, enforced = outbound_decisions[parent_id]
+                if (row["session_id"], row["tool"], payload.get("enforced")) != (
+                    parent["session_id"], parent["tool"], enforced
+                ):
+                    return False, f"Outcome does not match its decision at seq {seq}."
+                if enforced and (
+                    parent["decision"] == "block"
+                    or (parent["decision"] == "approve" and resolutions.get(parent_id) != "approved")
+                ):
+                    return False, f"Outcome has no permitted dispatch at seq {seq}."
+                outcomes.add(parent_id)
 
-        for event_id, row in approval_rows.items():
-            payload = json.loads(row["payload_json"])
-            if payload.get("kind") is None and event_id not in resolutions:
+        for event_id, (row, legacy) in approval_rows.items():
+            if legacy and event_id not in resolutions:
                 continue  # Older logs stored only the approval status.
             if row["approval_status"] != resolutions.get(event_id, "pending"):
                 return False, f"Approval status mismatch at seq {row['seq']}."

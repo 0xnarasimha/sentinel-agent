@@ -116,8 +116,9 @@ class PluginModelSlot(SeverityModel):
             return fallback_res
 
         # Enforce hard-floor invariant even for plugin outputs
-        if any(f.hard_block for f in event.findings) and payload.score < self.config.hard_floor_score:
-            floored = min(100, self.config.hard_floor_score)
+        floor = max(self.config.hard_floor_score, self.config.thresholds.block_min)
+        if any(f.hard_block for f in event.findings) and payload.score < floor:
+            floored = floor
             reasons = list(payload.reasons) + [
                 f"Hard-floor override applied ({payload.score} -> {floored}) due to critical rule violation."
             ]
