@@ -19,6 +19,20 @@ def test_dashboard_root_returns_html(tmp_path: Path) -> None:
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     assert "Sentinel-Agent Firewall" in resp.text
+    # Unified dark dashboard system shared with /live and /judge.
+    assert "--bg: #0a0e0c" in resp.text
+    assert "--accent: #6adbc8" in resp.text
+    assert 'href="/live"' in resp.text
+    assert 'href="/judge"' in resp.text
+
+
+def test_dashboard_live_console_shares_unified_theme(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "live_theme.db"))
+    resp = client.get("/live")
+    assert resp.status_code == 200
+    assert "--bg0: #0a0e0c" in resp.text
+    assert "--accent-flat: #6adbc8" in resp.text or "--teal: #6adbc8" in resp.text
+    assert 'href="/judge"' in resp.text
 
 
 def test_dashboard_serves_the_judge_demo(tmp_path: Path) -> None:
@@ -34,6 +48,8 @@ def test_dashboard_serves_the_judge_demo(tmp_path: Path) -> None:
     assert 'id="audit-evidence"' in response.text
     assert 'href="/" target="_blank"' in response.text
     assert "Open full audit console" in response.text
+    assert "--accent: #6adbc8" in response.text
+    assert 'href="/live"' in response.text
 
 
 def test_dashboard_api_events_returns_logged_events_newest_first(tmp_path: Path) -> None:

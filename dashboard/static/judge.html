@@ -9,17 +9,18 @@
   <style>
     :root {
       color-scheme: dark;
-      --ink: #f0f5ef;
-      --muted: #aab9ae;
-      --line: #35463b;
-      --panel: #18251e;
-      --accent: #bcf58b;
-      --amber: #ffd39a;
+      /* Unified Sentinel dashboard system — shared with / and /live. */
+      --ink: #e9f1ea;
+      --muted: #a7b5ab;
+      --line: rgba(216, 238, 224, 0.16);
+      --panel: #101613;
+      --accent: #6adbc8;
+      --amber: #ffc46b;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: #101a15;
+      background: #0a0e0c;
       color: var(--ink);
       font: 1rem/1.5 system-ui, sans-serif;
     }
@@ -84,6 +85,10 @@
     button:hover:not(:disabled) { background: var(--ink); }
     button:disabled { border-color: var(--line); background: transparent; color: var(--muted); cursor: default; }
     button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+    .masthead-nav { display: flex; gap: 1rem; margin-left: auto; }
+    .masthead-nav a { color: var(--muted); text-decoration: none; font-size: .92rem; font-weight: 600; }
+    .masthead-nav a:hover { color: var(--accent); }
+    .masthead-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .reset { background: transparent; border-color: var(--line); color: var(--ink); font-size: .92rem; }
     .reset:hover:not(:disabled) { color: #101a15; }
     .footer {
@@ -145,6 +150,10 @@
         <div class="brand">Sentinel-Agent</div>
         <p class="label">JUDGE DEMO · OFFLINE SIMULATION</p>
       </div>
+      <nav class="masthead-nav" aria-label="Dashboard views">
+        <a href="/">Simulator</a>
+        <a href="/live">Live console</a>
+      </nav>
       <button id="reset-demo" class="reset" type="button">Restart demo</button>
     </header>
     <section class="intro" aria-labelledby="intro-title">
