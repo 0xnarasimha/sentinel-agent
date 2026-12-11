@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, height=810">
+<title>Sentinel-Agent — ATLAS → CONTROL MAP</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="stage" data-scene="6">
+  <div class="texture"></div>
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#d6fa83" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>SENTINEL-AGENT</span><span class="tag">/ RUNTIME FIREWALL</span></div>
+    <div><span class="current">12</span> <span class="tag">· ATLAS → CONTROL MAP</span></div>
+  </header>
+  <main class="content">
+<p class="over" data-at="0.1">Traceability · Incident pattern → MITRE ATLAS → Sentinel control</p>
+<h2 data-at="0.3" style="font-size:48px">Every incident class maps to a <span class="lime">named control.</span></h2>
+<div style="margin-top:20px"><div class="card hotb" data-at="0.6" style="margin-bottom:11px;display:flex;gap:24px;align-items:center;padding:13px 24px"><div style="flex:0 0 300px"><p class="chead" style="margin:0 0 6px">Indirect injection in read content</p><p class="mono mut" style="margin:0;font-size:12px">EchoLeak · Slack AI · Comet</p></div><div style="flex:0 0 300px"><p class="cbody mono" style="font-size:13.5px;color:var(--ice)">ATLAS AML.T0051.001 — Indirect Prompt Injection</p></div><p class="cbody" style="flex:1;font-size:16px">Injection detector (regex + DeBERTa ONNX) + session taint: read content never becomes authority</p></div><div class="card " data-at="0.95" style="margin-bottom:11px;display:flex;gap:24px;align-items:center;padding:13px 24px"><div style="flex:0 0 300px"><p class="chead" style="margin:0 0 6px">Exfiltration via a proposed send</p><p class="mono mut" style="margin:0;font-size:12px">EchoLeak · SpAIware</p></div><div style="flex:0 0 300px"><p class="cbody mono" style="font-size:13.5px;color:var(--ice)">ATLAS — Exfiltration via LLM tool call</p></div><p class="cbody" style="flex:1;font-size:16px">Exfil detector: secret patterns + destination allowlist → score ≥80 = BLOCK, 0 bytes sent</p></div><div class="card iceb" data-at="1.2999999999999998" style="margin-bottom:11px;display:flex;gap:24px;align-items:center;padding:13px 24px"><div style="flex:0 0 300px"><p class="chead" style="margin:0 0 6px">Persistence via memory / state</p><p class="mono mut" style="margin:0;font-size:12px">SpAIware (ChatGPT memory)</p></div><div style="flex:0 0 300px"><p class="cbody mono" style="font-size:13.5px;color:var(--ice)">ATLAS AML.T0051 — persistent indirect injection</p></div><p class="cbody" style="flex:1;font-size:16px">Every state-changing call is guarded &amp; taint-checked; memory writes get scored like sends</p></div><div class="card " data-at="1.65" style="margin-bottom:11px;display:flex;gap:24px;align-items:center;padding:13px 24px"><div style="flex:0 0 300px"><p class="chead" style="margin:0 0 6px">Destructive action, no attacker</p><p class="mono mut" style="margin:0;font-size:12px">Replit DB deletion (Jul 2025) — excessive agency, OWASP LLM06</p></div><div style="flex:0 0 300px"><p class="cbody mono" style="font-size:13.5px;color:var(--ice)">ATLAS — Impact tactic</p></div><p class="cbody" style="flex:1;font-size:16px">Rules + hard floor 85 + tool impact weights + APPROVE tier: “delete prod” can never sail through</p></div></div>
+<p class="small" data-at="2.2" style="font-size:14px">Honest boundary: Replit row is <b style="color:var(--ink)">not</b> prompt injection — included because the same impact-policy checkpoint governs destructive calls whoever instructed them.</p></main>
+  <footer class="bottom">
+    <div class="bottom-label">SENTINEL-AGENT — COUNTERS PROMPT INJECTION BEFORE EXECUTION</div>
+    <div class="chapters"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i></div>
+  </footer>
+</div>
+<script src="lib.js"></script>
+</body>
+</html>

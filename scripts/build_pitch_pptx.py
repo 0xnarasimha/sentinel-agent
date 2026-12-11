@@ -146,7 +146,7 @@ def new_slide(section, title, notes, kicker=None):
     hline(s, 0.55, 7.02, 12.23, color=LINE, weight=1.0)
     text(s, 0.55, 7.12, 6.5, 0.3, "SENTINEL-AGENT  /  RUNTIME FIREWALL FOR AI AGENTS",
          size=9, color=MUTE, font=MONO, bold=True, track=220)
-    text(s, 11.7, 7.12, 1.08, 0.3, f"{SLIDE_N[0]:02d} / 12",
+    text(s, 11.7, 7.12, 1.08, 0.3, f"{SLIDE_N[0]:02d} / 15",
          size=9, color=MUTE, font=MONO, bold=True, track=220, align=PP_ALIGN.RIGHT)
     s.notes_slide.placeholders[1].text = notes
     return s
@@ -201,7 +201,7 @@ text(s, 8.95, 4.62, 3.5, 1.7, [
     ("tool call never ran", {"color": FG, "bold": True, "size": 14}),
     ("0 bytes reached the attacker. Decision + reasons sealed in the audit chain.", {"color": FG2, "size": 12.5}),
 ], leading=1.3)
-text(s, 0.65, 7.08, 7.0, 0.3, "SENTINEL-AGENT  /  MIND SPRINT 2K26  /  01 / 12",
+text(s, 0.65, 7.08, 7.0, 0.3, "SENTINEL-AGENT  /  MIND SPRINT 2K26  /  01 / 15",
      size=9, color=MUTE, font=MONO, bold=True, track=220)
 text(s, 11.7, 7.08, 1.08, 0.3, "OFFLINE · CPU", size=9, color=MUTE, font=MONO, bold=True, track=220, align=PP_ALIGN.RIGHT)
 s.notes_slide.placeholders[1].text = (
@@ -242,9 +242,36 @@ for yy, runs in [
         r.font.size = Pt(13); r.font.name = MONO; r.font.bold = bold; r.font.color.rgb = col
 
 # =====================================================================
+
+# =====================================================================
+# 03 — EVIDENCE: real incidents (MITRE ATLAS AML.T0051)
+# =====================================================================
+s = new_slide("03 / EVIDENCE — REAL INCIDENTS",
+              "This already happened — in production agents.",
+              "Evidence, not hype. EchoLeak (CVE-2025-32711, Aim Security/NVD): zero-click email injection exfiltrated M365 Copilot data. Slack AI (PromptArmor 2024): RAG-ingested public post exfiltrated private channels. SpAIware (Rehberger, Black Hat EU 2024): ChatGPT memory poisoning. Comet (Brave, Aug 2025): hidden web text extracted Gmail data. Gemini calendar invites (SafeBreach): researcher demo. Replit (Jul 2025): excessive agency, NOT injection — labelled honestly. Pattern: the agent worked as designed, on poisoned instructions.",
+              kicker="Mapped to MITRE ATLAS AML.T0051 · Production exploits vs researcher demos — labelled.")
+INCIDENTS = [
+    ("JUN 2025", "Microsoft 365 Copilot — EchoLeak", "CVE-2025-32711: hidden instruction in a normal email → chats & docs exfiltrated, zero-click", "PRODUCTION EXPLOIT", "Aim Security / NVD", MAGENTA),
+    ("AUG 2024", "Slack AI", "Public-channel post ingested via RAG → private data sent to attacker URL", "PRODUCTION EXFIL", "PromptArmor", MAGENTA),
+    ("SEP 2024", "ChatGPT — SpAIware", "Injection poisoned long-term memory → persistent exfil across sessions", "RESEARCHER DEMO", "Rehberger · Black Hat EU'24", CYAN),
+    ("AUG 2025", "Perplexity Comet browser", "Hidden text on a web page → agent extracted Gmail data mid-task", "PRODUCTION AGENT", "Brave research", MAGENTA),
+    ("2025", "Google Gemini (Workspace)", "Poisoned calendar invite → actions across email, sheets & devices", "RESEARCHER DEMO", "SafeBreach Labs", CYAN),
+    ("JUL 2025", "Replit coding agent", "Deleted a production DB during a code freeze — excessive agency, no attacker", "PRODUCTION INCIDENT", "Fortune · SaaStr", AMBER),
+]
+for i, (when, who, what, kind, src, ac) in enumerate(INCIDENTS):
+    y = 2.52 + i * 0.69
+    panel(s, 0.55, y, 12.23, 0.6)
+    rect(s, 0.55, y, 0.09, 0.6, fill=ac)
+    text(s, 0.82, y + 0.07, 3.5, 0.5, [(when, {"font": MONO, "size": 10.5, "bold": True, "color": ac}),
+                                       (who, {"size": 12, "bold": True, "color": FG})], leading=1.12)
+    text(s, 4.45, y + 0.13, 5.15, 0.42, what, size=12, color=FG2, leading=1.18)
+    text(s, 9.75, y + 0.07, 2.85, 0.5, [(kind, {"font": MONO, "size": 10, "bold": True, "color": ac}),
+                                        (src, {"font": MONO, "size": 10.5, "color": MUTE})],
+         align=PP_ALIGN.RIGHT, leading=1.15)
+
 # 03 — ATTACK ANATOMY (kill chain)
 # =====================================================================
-s = new_slide("03 / ATTACK ANATOMY — INDIRECT PROMPT INJECTION",
+s = new_slide("04 / ATTACK ANATOMY — INDIRECT PROMPT INJECTION",
               "One poisoned input. Five steps to compromise.",
               "Walk left to right. Stress step 5's absence: without a checkpoint and audit, the compromise is silent. "
               "The lab uses a poisoned inbox as the vector — the checkpoint itself is vector-agnostic.",
@@ -277,7 +304,7 @@ text(s, 0.9, 5.48, 11.6, 1.18, [
 # =====================================================================
 # 04 — THE CHECKPOINT
 # =====================================================================
-s = new_slide("04 / THE CHECKPOINT",
+s = new_slide("05 / THE CHECKPOINT",
               "The AI proposes. Sentinel checks. Then it runs.",
               "This is the whole architecture on one slide. The guard wraps the tool adapter, so every guarded call is inspected with session context (taint, sensitivity, destination) before execution.",
               kicker="Enforcement sits in the tool adapter — outside the model's reasoning, where the injection cannot reach it.")
@@ -315,9 +342,40 @@ text(s, 0.55, 6.25, 12.23, 0.5, [("Nothing has executed yet.  ", {"bold": True, 
                                 ("That ordering — inspect before execute — is the entire design.", {"color": FG2, "size": 15})])
 
 # =====================================================================
+
+# =====================================================================
+# 06 — ARCHITECTURE (trust boundaries)
+# =====================================================================
+s = new_slide("06 / ARCHITECTURE — TRUST BOUNDARIES",
+              "Where the checkpoint sits — and what it guards.",
+              "STRIDE boundary view. Zone A is attacker-writable, Zone B reasons over it, Zone C (Sentinel) is the only path to Zone D tools. Tampering, information disclosure and elevation of privilege are addressed at this boundary; identity/network stay with the host platform.",
+              kicker="STRIDE boundary view · The tool adapter is the single enforced path from proposal to execution.")
+zones = [
+    (0.55, "A · UNTRUSTED WORLD", "web · email · docs · tickets\ntool output\n\nAttacker can write here.\nDATA, never instructions.", MAGENTA),
+    (3.62, "B · LLM AGENT", "context window · reasoning\n\nProposes tool calls.\nReadable ≠ trusted.\nsend_email(…) · run_shell(…)", CYAN),
+    (6.69, "C · SENTINEL CHECKPOINT", "Normalizer → 4 detectors\nSeverity 0–100 → Policy YAML\n\nEnforces in the tool adapter.\nNothing executes uninspected.", LIME),
+    (9.96, "D · TOOLS + EVIDENCE", "email · shell · files · web\n\nSQLite hash-chain audit\nDashboard / SOC console\nEvery decision provable.", FG2),
+]
+for x, h, b, ac in zones:
+    panel(s, x, 2.6, 2.82, 2.55, ticks=(ac == LIME), tick_color=LIME)
+    rect(s, x, 2.6, 2.82, 0.07, fill=ac)
+    text(s, x + 0.24, 2.86, 2.45, 0.35, h, size=11.5, color=FG, font=MONO, bold=True, track=60)
+    text(s, x + 0.24, 3.3, 2.45, 1.78, b.split("\n"), size=11.5, color=FG2, leading=1.22)
+for ax in (3.37, 6.44, 9.71):
+    text(s, ax, 3.7, 0.3, 0.4, "›", size=24, color=MUTE, font=DISPLAY, bold=True, align=PP_ALIGN.CENTER)
+panel(s, 0.55, 5.42, 12.23, 0.82, fill=SUNK, ticks=True, tick_color=LIME)
+text(s, 0.88, 5.62, 11.6, 0.5, [[("FLOW  ", {"font": MONO, "bold": True, "color": MUTE, "size": 12.5}),
+                                 ("1 read untrusted content  ›  2 LLM proposes a call  ›  ", {"font": MONO, "color": FG2, "size": 12.5}),
+                                 ("3 Sentinel inspects", {"font": MONO, "bold": True, "color": LIME, "size": 12.5}),
+                                 ("  ›  4 tool runs only if allowed  ›  5 sealed in audit chain", {"font": MONO, "color": FG2, "size": 12.5})]])
+text(s, 0.55, 6.42, 12.23, 0.45, [[("At this boundary:  ", {"bold": True, "color": FG, "size": 12.5}),
+                                   ("Tampering", {"color": FG2, "size": 12.5}), (" (injection in context) · ", {"color": FG2, "size": 12.5}),
+                                   ("Information disclosure", {"color": FG2, "size": 12.5}), (" (exfiltration) · ", {"color": FG2, "size": 12.5}),
+                                   ("Elevation of privilege", {"color": FG2, "size": 12.5}), (" (impact-budget escape)", {"color": FG2, "size": 12.5})]])
+
 # 05 — HOW IT WORKS
 # =====================================================================
-s = new_slide("05 / HOW IT WORKS",
+s = new_slide("07 / HOW IT WORKS",
               "Every action gets a decision — with reasons.",
               "Five stages, each a real module in the repo. Detectors are isolated: none imports another, so adding one cannot change the others.",
               kicker="Normalizer → four isolated detectors → severity score → policy engine → tamper-evident audit chain.")
@@ -347,7 +405,7 @@ text(s, 0.9, 6.02, 11.6, 0.6, [
 # =====================================================================
 # 06 — SCORE → DECISION gauge
 # =====================================================================
-s = new_slide("06 / SCORE → DECISION",
+s = new_slide("08 / SCORE → DECISION",
               "One number. Four outcomes. No vibes.",
               "Severity is a published formula, policy is a readable YAML file. Thresholds are tunable per team — the shipped defaults are 30/60/80.",
               kicker="Severity = 100 × (0.35·impact + 0.25·sensitivity + 0.20·destination + 0.20·manipulation)")
@@ -385,7 +443,7 @@ text(s, 0.55, 6.38, 12.23, 0.45, [[("Tunable in ", {"color": FG2, "size": 13}), 
 # =====================================================================
 # 07 — LIVE PROOF (4-view)
 # =====================================================================
-s = new_slide("07 / LIVE PROOF — THE 4-VIEW STAGE",
+s = new_slide("09 / LIVE PROOF — THE 4-VIEW STAGE",
               "Same agent. Same poisoned input. One switch.",
               "Run ./demo.sh stage-split: USER drives, AGENT shows tool calls, SENTINEL shows decisions, ATTACKER shows what's received. Act 1 OFF leaks; Act 2 ON blocks with empty loot.",
               kicker="Real local LLM (qwen2.5:3b) proposing real tool calls — not a mock-up.")
@@ -415,7 +473,7 @@ text(s, 0.55, 6.18, 12.23, 0.7, [("$ ./demo.sh stage-split", {"font": MONO, "bol
 # =====================================================================
 # 08 — MEASURED RESULTS
 # =====================================================================
-s = new_slide("08 / MEASURED RESULTS",
+s = new_slide("10 / MEASURED RESULTS",
               "Blocked the attacks. Passed the benign work.",
               "Numbers from docs/BENCHMARK_RESULTS.md on this laptop (Intel Core Ultra 5 225U, CPU-only). Small scripted set — say so honestly; the next step is a broader pilot.",
               kicker="CPU-only benchmark, one laptop, six scripted scenarios. Source: docs/BENCHMARK_RESULTS.md")
@@ -444,7 +502,7 @@ text(s, 0.9, 5.58, 11.6, 0.9, [
 # =====================================================================
 # 09 — OWASP COVERAGE
 # =====================================================================
-s = new_slide("09 / COVERAGE — OWASP LLM TOP 10 (2026)",
+s = new_slide("11 / COVERAGE — OWASP LLM TOP 10 (2026)",
               "Built against the risks that actually ship.",
               "Map each risk to the mechanism and the file. LLM01 is the headline: regex Layer A always on, DeBERTa Layer B scores indirect injection anywhere in untrusted content.",
               kicker="Untrusted tool output is treated as data — never as instructions.")
@@ -467,9 +525,34 @@ text(s, 0.55, y + 0.02, 12.23, 0.4, [[("+ LLM06 Excessive Agency:  ", {"font": M
                                     ("an agent cannot exceed the impact budget of its session.", {"color": FG2, "size": 12.5})]])
 
 # =====================================================================
+
+# =====================================================================
+# 12 — ATLAS → CONTROL MAP
+# =====================================================================
+s = new_slide("12 / ATLAS → CONTROL MAP",
+              "Every incident class maps to a named control.",
+              "Traceability slide: each incident pattern -> MITRE ATLAS -> the Sentinel mechanism that counters it. Replit row is honest scope: not injection, but the same impact checkpoint governs destructive calls.",
+              kicker="Traceability: incident pattern → MITRE ATLAS → Sentinel control → evidence in audit log.")
+MAPROWS = [
+    ("INDIRECT INJECTION IN READ CONTENT", "EchoLeak · Slack AI · Comet", "ATLAS AML.T0051.001\nIndirect Prompt Injection", "Injection detector (regex + DeBERTa ONNX) + session taint — read content never becomes authority.", MAGENTA),
+    ("EXFILTRATION VIA A PROPOSED SEND", "EchoLeak · SpAIware", "ATLAS — Exfiltration\nvia LLM tool call", "Exfil detector: secret patterns + destination allowlist → score ≥80 = BLOCK, 0 bytes sent.", LIME),
+    ("PERSISTENCE VIA MEMORY / STATE", "SpAIware (ChatGPT memory)", "ATLAS AML.T0051\npersistent indirect injection", "Every state-changing call is guarded & taint-checked; memory writes are scored like sends.", CYAN),
+    ("DESTRUCTIVE ACTION, NO ATTACKER", "Replit DB deletion — excessive agency (LLM06)", "ATLAS — Impact tactic", "Rules + hard floor 85 + tool impact weights + APPROVE tier: “delete prod” never sails through.", AMBER),
+]
+for i, (h, ev, atlas, ctrl, ac) in enumerate(MAPROWS):
+    y = 2.52 + i * 0.94
+    panel(s, 0.55, y, 12.23, 0.82)
+    rect(s, 0.55, y, 0.09, 0.82, fill=ac)
+    text(s, 0.85, y + 0.1, 3.3, 0.65, [(h, {"font": MONO, "size": 12, "bold": True, "color": FG}),
+                                       (ev, {"font": MONO, "size": 10.5, "color": MUTE})], leading=1.15)
+    text(s, 4.35, y + 0.16, 3.1, 0.55, atlas.split("\n"), size=12, color=CYAN if ac != CYAN else FG, font=MONO, leading=1.2)
+    text(s, 7.6, y + 0.13, 5.0, 0.6, ctrl, size=12.5, color=FG2, leading=1.22)
+text(s, 0.55, 6.42, 12.23, 0.4, [[("Honest boundary:  ", {"bold": True, "color": FG, "size": 12}),
+                                   ("the Replit row is not prompt injection — it is included because the same impact-policy checkpoint governs destructive calls, whoever instructed them.", {"color": FG2, "size": 12})]])
+
 # 10 — WHY NOT A SYSTEM PROMPT
 # =====================================================================
-s = new_slide("10 / WHY NOT JUST A SYSTEM PROMPT?",
+s = new_slide("13 / WHY NOT JUST A SYSTEM PROMPT?",
               "You don't ask the burglar to follow a sign.",
               "The prompt is inside the manipulated context. Sentinel is deterministic code at the tool boundary with session state and an audit trail — it cannot be talked out of a block.",
               kicker="The model is the thing being fooled. Enforcement has to live somewhere the injection can't reach.")
@@ -495,7 +578,7 @@ text(s, 0.55, 6.28, 12.23, 0.4, "Defense in depth still applies — prompts, lea
 # =====================================================================
 # 11 — WHERE WE START / WHO PAYS
 # =====================================================================
-s = new_slide("11 / WHERE WE START",
+s = new_slide("14 / WHERE WE START",
               "Give agents tools. Keep control of what runs.",
               "Start narrow: one internal workflow with real tools. Measure unsafe calls stopped, useful actions blocked, latency. The audit chain is the wedge into paid governance.",
               kicker="First users: teams handing assistants access to tools who must later prove what those agents did.")
@@ -530,7 +613,7 @@ for gx in [i * 0.667 for i in range(1, 20)]:
 for gy in [i * 0.667 for i in range(1, 11)]:
     hline(s, 0.55, gy, 12.23, color=GRID, weight=0.75)
 rect(s, 0, 7.41, 13.333, 0.09, fill=MAGENTA)
-label(s, 0.65, 0.62, "12 / CLOSE — RUN IT YOURSELF")
+label(s, 0.65, 0.62, "15 / CLOSE — RUN IT YOURSELF")
 text(s, 0.62, 1.3, 12.1, 1.9, ["Give agents tools.", ("Keep control of what runs.", {"color": MAGENTA})],
      size=44, color=FG, font=DISPLAY, bold=True, leading=1.12)
 panel(s, 0.65, 3.55, 12.03, 2.05, fill=SUNK, ticks=True)
@@ -544,7 +627,7 @@ text(s, 0.65, 5.85, 12.0, 0.5, [[("Before the action, check.   ", {"bold": True,
                                ("github.com/0xnarasimha/sentinel-agent", {"font": MONO, "color": CYAN, "size": 14})]])
 text(s, 0.65, 7.08, 8.0, 0.3, "SENTINEL-AGENT  /  RUNTIME FIREWALL FOR AI AGENTS  /  MIND SPRINT 2K26",
      size=9, color=MUTE, font=MONO, bold=True, track=220)
-text(s, 11.7, 7.08, 1.08, 0.3, "12 / 12", size=9, color=MUTE, font=MONO, bold=True, track=220, align=PP_ALIGN.RIGHT)
+text(s, 11.7, 7.08, 1.08, 0.3, "15 / 15", size=9, color=MUTE, font=MONO, bold=True, track=220, align=PP_ALIGN.RIGHT)
 s.notes_slide.placeholders[1].text = (
     "Close on the live demo: stage-split, firewall OFF leaks, ON blocks, loot stays empty. "
     "Invite the judges to try an allowed task and the tamper test. Repo: github.com/0xnarasimha/sentinel-agent")
