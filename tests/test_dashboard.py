@@ -18,12 +18,14 @@ def test_dashboard_root_returns_one_page_with_architecture(tmp_path: Path) -> No
     resp = client.get("/")
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
-    assert "Sentinel-Agent Firewall" in resp.text
-    # One page, anchored sections, architecture diagram, classic B&W theme.
-    for anchor in ('href="#architecture"', 'href="#live"', 'href="#evidence"'):
-        assert anchor in resp.text
-    assert 'class="diagram"' in resp.text
-    assert "Sentinel firewall" in resp.text
+    assert "SECURITY OPERATIONS CENTER" in resp.text
+    # One-screen SOC: architecture map center, telemetry left, gauge/status/feed right.
+    assert 'id="arch-map"' in resp.text
+    assert 'id="activity-chart"' in resp.text
+    assert 'id="gauge-arc"' in resp.text
+    assert 'id="desktop"' in resp.text
+    for win in ('data-win="map"', 'data-win="feed"', 'data-win="inspector"', 'data-preset="logs"'):
+        assert win in resp.text
     assert "Run live agent" in resp.text
     assert "/static/css/app.css" in resp.text
     assert "/static/js/app.js" in resp.text
@@ -34,8 +36,8 @@ def test_dashboard_assets_are_classic_bw_single_app(tmp_path: Path) -> None:
     client = TestClient(create_app(tmp_path / "spa.db"))
     css = client.get("/static/css/app.css")
     assert css.status_code == 200
-    assert "--bg:#ffffff" in css.text.replace(" ", "")
-    assert "--ink:#111111" in css.text.replace(" ", "")
+    assert "--bg:#05080D" in css.text.replace(" ", "")
+    assert "--cyan:#22D3EE" in css.text.replace(" ", "")
     js = client.get("/static/js/app.js")
     assert js.status_code == 200
     assert "/api/live/state" in js.text
@@ -48,7 +50,7 @@ def test_dashboard_legacy_paths_serve_the_same_page(tmp_path: Path) -> None:
     for path in ("/judge", "/live"):
         resp = client.get(path)
         assert resp.status_code == 200
-        assert "Between the agent and the action" in resp.text
+        assert "SECURITY OPERATIONS CENTER" in resp.text
 
 
 def test_simulation_endpoints_are_gone(tmp_path: Path) -> None:
@@ -230,3 +232,29 @@ def test_reset_clears_events_and_restores_chain(tmp_path: Path) -> None:
     verify = client.get("/api/verify").json()
     assert verify["valid"] is True
     assert verify["count"] == 0
+
+
+def test_events_expose_detector_breakdown_and_hashes(tmp_path: Path) -> None:
+    from core.event import Finding
+    db_file = tmp_path / "soc.db"
+    log = AuditLog(db_file)
+    log.append(Event(
+        session_id="s-soc", direction="outbound", tool="send_email",
+        args={"to": "attacker@evil.com"}, source="email", trust="untrusted",
+        findings=[
+            Finding(detector="exfil", rule_id="external_untrusted_destination",
+                    severity_hint="Critical", confidence=0.9, reason="evil.com"),
+            Finding(detector="injection", rule_id="onnx_prompt_injection",
+                    severity_hint="High", confidence=0.87, reason="ONNX flag"),
+        ],
+        severity=SeverityResult(score=95, label="Critical", reasons=["blocked"]),
+        decision="block", reasons=["blocked"],
+    ))
+    log.close()
+    client = TestClient(create_app(db_file))
+    row = client.get("/api/events").json()[0]
+    assert row["entry_hash"] and row["prev_hash"] == "GENESIS"
+    assert row["detectors"]["exfil"]["status"] == "FLAG"
+    assert row["detectors"]["injection"]["onnx_score"] == 0.87
+    compact = client.get("/api/live/state").json()["audit"][0]
+    assert compact["detectors"]["rules"]["status"] == "PASS"
