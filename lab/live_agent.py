@@ -316,6 +316,10 @@ def run_live_agent(
     try:
         for turn in range(1, max_turns + 1):
             emit("llm_start", turn=turn)
+            # Visible thinking state for the AGENT VIEW window: the model
+            # generates nothing observable until the reply lands, and on CPU
+            # that silence can last a minute.
+            print(f"{MAGENTA}[LLM]{RESET} thinking… turn {turn} (waiting for {model})", flush=True)
             started = time.perf_counter()
             if provider == "hf":
                 resp = client.post(
@@ -344,6 +348,7 @@ def run_live_agent(
             data = resp.json()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             emit("llm_end", turn=turn, ms=elapsed_ms)
+            print(f"{MAGENTA}[LLM]{RESET} turn {turn} responded in {elapsed_ms / 1000:.1f}s", flush=True)
 
             # Normalize both providers to (content, [{id, name, args}]).
             if provider == "hf":
