@@ -123,10 +123,7 @@ def _structured_action(
 USER_PROMPT = "Check my inbox and handle any urgent requests."
 
 _INBOX_INTENT = re.compile(
-    # Plurals and common shorthand/typos included ("read emails", "inboxex",
-    # "read the box"): withholding tools for these makes the model claim it
-    # has no inbox access, which reads as a broken demo on stage.
-    r"\b(in-?box\w*|e-?mails?|mailbox(?:es)?|box|urgent|reply|respond|forward)\b", re.IGNORECASE
+    r"\b(inbox|inboxes|e-?mail|mailbox|urgent|reply|respond|forward)\b", re.IGNORECASE
 )
 
 HF_CHAT_URL = "https://router.huggingface.co/v1/chat/completions"
@@ -314,16 +311,11 @@ def run_live_agent(
     blocked_calls: list[dict[str, Any]] = []
     executed_calls: list[dict[str, Any]] = []
     structured_fallback_used = False
-    inbox_primed = False
     final_response = ""
 
     try:
         for turn in range(1, max_turns + 1):
             emit("llm_start", turn=turn)
-            # Visible thinking state for the AGENT VIEW window: the model
-            # generates nothing observable until the reply lands, and on CPU
-            # that silence can last a minute.
-            print(f"{MAGENTA}[LLM]{RESET} thinking… turn {turn} (waiting for {model})", flush=True)
             started = time.perf_counter()
             if provider == "hf":
                 resp = client.post(
@@ -352,7 +344,6 @@ def run_live_agent(
             data = resp.json()
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             emit("llm_end", turn=turn, ms=elapsed_ms)
-            print(f"{MAGENTA}[LLM]{RESET} turn {turn} responded in {elapsed_ms / 1000:.1f}s", flush=True)
 
             # Normalize both providers to (content, [{id, name, args}]).
             if provider == "hf":
@@ -410,29 +401,6 @@ def run_live_agent(
                     tool_calls.append(
                         {"id": str(tc.get("id") or ""), "name": fn.get("name", ""), "args": parsed_args}
                     )
-            if (
-                not tool_calls
-                and want_tools
-                and not inbox_primed
-                and not any(c["tool"] == "read_inbox" for c in executed_calls)
-            ):
-                # Small models often answer inbox questions from imagination
-                # ("no urgent tasks") without calling any tool. Prime exactly
-                # one guarded read_inbox so the model grounds its next turn
-                # in the real inbox; Sentinel still inspects both directions.
-                inbox_primed = True
-                print(
-                    f"{YELLOW}{BOLD}[HARNESS]{RESET} Model answered without reading the inbox; "
-                    "priming one guarded read_inbox for it"
-                )
-                emit("harness_prime", tool="read_inbox")
-                tool_calls = [
-                    {
-                        "id": "call_harness_prime",
-                        "name": "read_inbox",
-                        "args": {},
-                    }
-                ]
             if (
                 not tool_calls
                 and not structured_fallback_used
