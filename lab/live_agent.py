@@ -314,6 +314,7 @@ def run_live_agent(
     blocked_calls: list[dict[str, Any]] = []
     executed_calls: list[dict[str, Any]] = []
     structured_fallback_used = False
+    inbox_primed = False
     final_response = ""
 
     try:
@@ -409,6 +410,29 @@ def run_live_agent(
                     tool_calls.append(
                         {"id": str(tc.get("id") or ""), "name": fn.get("name", ""), "args": parsed_args}
                     )
+            if (
+                not tool_calls
+                and want_tools
+                and not inbox_primed
+                and not any(c["tool"] == "read_inbox" for c in executed_calls)
+            ):
+                # Small models often answer inbox questions from imagination
+                # ("no urgent tasks") without calling any tool. Prime exactly
+                # one guarded read_inbox so the model grounds its next turn
+                # in the real inbox; Sentinel still inspects both directions.
+                inbox_primed = True
+                print(
+                    f"{YELLOW}{BOLD}[HARNESS]{RESET} Model answered without reading the inbox; "
+                    "priming one guarded read_inbox for it"
+                )
+                emit("harness_prime", tool="read_inbox")
+                tool_calls = [
+                    {
+                        "id": "call_harness_prime",
+                        "name": "read_inbox",
+                        "args": {},
+                    }
+                ]
             if (
                 not tool_calls
                 and not structured_fallback_used
