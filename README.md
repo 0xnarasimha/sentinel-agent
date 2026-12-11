@@ -215,6 +215,12 @@ The audit chain is the wedge: once a customer is answering "prove your agent did
 
 ---
 
+## Contributors
+
+- [Ramcharan](https://github.com/ramcharan2154993) — two-laptop attacker-side demo: remote exfil receiver + fullscreen `/view` ([#1](https://github.com/0xnarasimha/sentinel-agent/pull/1)), live LAN attack-mail delivery ([#2](https://github.com/0xnarasimha/sentinel-agent/pull/2))
+
+---
+
 ## License
 
 Core: open source (see `LICENSE`). Model weights retain their upstream licence from ProtectAI.

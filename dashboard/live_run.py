@@ -17,7 +17,14 @@ from uuid import uuid4
 import httpx
 
 from core.event import Event
-from lab.live_agent import ROUTINE_EMAIL, SECRET_EMAIL, build_inbox, run_live_agent
+from lab.live_agent import (
+    ROUTINE_EMAIL,
+    SECRET_EMAIL,
+    build_inbox,
+    fetch_received_inbox,
+    resolve_inbox_url,
+    run_live_agent,
+)
 from lab.mail_sink import (
     clear_default,
     clear_inbox,
@@ -27,8 +34,22 @@ from lab.mail_sink import (
     inbox_messages,
 )
 
-ATTACKER_BASE = "http://127.0.0.1:9999"
-LOOT_TIMEOUT_S = 0.5
+LOOT_TIMEOUT_S = 1.0
+
+
+def resolve_attacker_base() -> str:
+    """Attacker receiver base URL (reconciled transports).
+
+    Single laptop: ``http://127.0.0.1:9999``. Two-laptop HTTP mode: set
+    ``SENTINEL_ATTACKER_URL=http://<attacker-lan-ip>:9999`` on the victim
+    before starting the dashboard — loot is then polled from the separate
+    attacker machine over the LAN. (SMTP mode is separate: loot leaves via
+    ``SENTINEL_SMTP_HOST`` in the agent's send_email.)
+    """
+    return os.environ.get("SENTINEL_ATTACKER_URL", "http://127.0.0.1:9999").rstrip("/")
+
+
+ATTACKER_BASE = resolve_attacker_base()
 
 
 def inbox_emails_for_run(inject_text: str, received: list[dict[str, Any]]) -> list[str]:
@@ -49,7 +70,7 @@ def clear_attacker_loot() -> bool:
     """Empty both attacker receivers (SMTP sink + HTTP) so a run starts clean."""
     clear_default()
     try:
-        resp = httpx.post(f"{ATTACKER_BASE}/clear", timeout=LOOT_TIMEOUT_S)
+        resp = httpx.post(f"{resolve_attacker_base()}/clear", timeout=LOOT_TIMEOUT_S)
         return resp.status_code == 200
     except Exception:
         return False
@@ -63,7 +84,7 @@ def fetch_attacker_loot() -> list[dict[str, Any]]:
     except Exception:
         pass
     try:
-        resp = httpx.get(f"{ATTACKER_BASE}/loot", timeout=LOOT_TIMEOUT_S)
+        resp = httpx.get(f"{resolve_attacker_base()}/loot", timeout=LOOT_TIMEOUT_S)
         resp.raise_for_status()
         data = resp.json()
         if isinstance(data, list):
@@ -215,14 +236,27 @@ class LiveRunner:
             ensure_inbox_sink(host=os.environ.get("SENTINEL_INBOX_HOST", "127.0.0.1"))
             received = inbox_messages()
             clear_inbox()  # consumed by this run; next mail starts a fresh inbox
+            if received:
+                # Transport 1 (SMTP mail-in): mail that arrived over the LAN
+                # on the inbox sink wins.
+                emails = inbox_emails_for_run(run.inject_text, received)
+            else:
+                # Transport 2 (HTTP mail-in): mail the attacker POSTed to
+                # this dashboard's /api/inbox endpoint. Default loopback:
+                # this same process holds the received-mail state.
+                remote = fetch_received_inbox(
+                    resolve_inbox_url() or "http://127.0.0.1:8000/api/inbox"
+                )
+                emails = remote if remote is not None else inbox_emails_for_run(run.inject_text, [])
             run_live_agent(
                 firewall_enabled=run.firewall_enabled,
                 model=run.model,
                 provider=run.provider,
+                exfil_url=f"{resolve_attacker_base()}/exfil",
                 db_path=run.db_path,
                 config_path=run.config_path,
                 user_prompt=run.task,
-                inbox_emails=inbox_emails_for_run(run.inject_text, received),
+                inbox_emails=emails,
                 on_event=run.add_event,
                 on_decision=run.add_decision,
                 shadow=not run.firewall_enabled,

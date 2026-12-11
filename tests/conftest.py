@@ -1,10 +1,11 @@
 """Shared test defaults.
 
-The live agent tries real SMTP delivery first (SENTINEL_SMTP_PORT, default
-1025). On a developer machine the demo dashboard's mail sink may genuinely
-be listening there, which would res-route mocked-HTTP tests to the real
-sink. Point SMTP at a dead port by default; SMTP-specific tests override
-SENTINEL_SMTP_PORT with their own sink's port.
+The live agent attempts SMTP delivery only when SENTINEL_SMTP_HOST is
+explicitly set (two-laptop SMTP mode); otherwise loot goes over HTTP to
+resolve_exfil_url() (loopback by default, mocked in tests). This fixture
+points SENTINEL_SMTP_PORT at a dead port so SMTP-specific tests that set
+SENTINEL_SMTP_HOST+PORT to a real sink are unaffected by any demo sink
+listening on 1025.
 """
 
 import pytest
