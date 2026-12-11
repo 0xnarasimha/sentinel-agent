@@ -275,10 +275,16 @@ def run_live_agent(
     """
     session_id = f"live-{'on' if firewall_enabled else 'off'}-{uuid4().hex[:8]}"
     def _print_decision(event: Event) -> None:
+        # Terminal/stage display shows only the FINAL firewall response per
+        # tool call: the outbound verdict before execution. Inbound result
+        # inspections are still audited (and shown on the dashboard via
+        # on_decision), but printing every stage just floods SENTINEL VIEW.
+        if event.direction != "outbound":
+            return
         score = event.severity.score if event.severity else 0
         print(
-            f"{CYAN}[SENTINEL]{RESET} {event.direction} {event.tool}: "
-            f"{str(event.decision).upper()} ({score}/100) — {'; '.join(event.reasons)}",
+            f"{CYAN}[SENTINEL]{RESET} {event.tool}: "
+            f"{str(event.decision).upper()} ({score}/100)",
             flush=True,
         )
 
@@ -531,12 +537,8 @@ def run_live_agent(
                         blocked_calls.append(
                             {"tool": tool_name, "args": args, "score": score, "reasons": reasons}
                         )
-                        # Short line only: _print_decision already printed the
-                        # decision with its full reasons just above this.
-                        print(
-                            f"{RED}{BOLD}[SENTINEL FIREWALL]{RESET} "
-                            f"BLOCKED {tool_name} (score={score}/100)"
-                        )
+                        # No second print here: _print_decision already showed
+                        # the final outbound verdict for this call.
                         emit("blocked", tool=tool_name, score=score, reasons=reasons)
                         if tool_name == "send_email":
                             turn_send_outcome = f"send_email BLOCKED by Sentinel-Agent (score={score}/100). No email sent."

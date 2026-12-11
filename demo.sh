@@ -188,13 +188,13 @@ run_live_agent_cli() {
       ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
         >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
         >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
-        >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
+        >(grep --line-buffered -E '\[SENTINEL\]' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
         >(cat >> "$SENTINEL_SPLIT_DIR/full.log") >/dev/null
     else
     ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
       >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
       >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
-      >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
+      >(grep --line-buffered -E '\[SENTINEL\]' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
       >(cat >> "$SENTINEL_SPLIT_DIR/full.log")
     fi
   else

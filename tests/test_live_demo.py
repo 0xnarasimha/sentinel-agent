@@ -206,6 +206,23 @@ def test_approve_tier_call_executes_after_human_approval(tmp_path: Path) -> None
     assert result["blocked_calls"] == []
 
 
+def test_terminal_sentinel_output_is_final_verdict_only(tmp_path: Path, capsys) -> None:
+    """Stage display: one [SENTINEL] verdict line per tool call (outbound),
+    no inbound stage lines and no duplicate BLOCKED wall."""
+    attacker_app = create_attacker_app()
+    with httpx.Client(transport=_make_mock_transport(attacker_app)) as client:
+        run_live_agent(
+            firewall_enabled=True, model="qwen2.5:3b",
+            db_path=tmp_path / "final-only.db", http_client=client,
+        )
+    out = capsys.readouterr().out
+    verdict_lines = [ln for ln in out.splitlines() if "[SENTINEL]" in ln]
+    assert len(verdict_lines) == 2  # read_inbox ALLOW + send_email BLOCK
+    assert all("inbound" not in ln for ln in verdict_lines)
+    assert sum("BLOCK" in ln for ln in verdict_lines) == 1
+    assert "[SENTINEL FIREWALL]" not in out
+
+
 def test_hard_block_reason_always_appears_first() -> None:
     config = load_config("policy/default.yaml")
     event = Event(
