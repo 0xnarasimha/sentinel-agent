@@ -18,6 +18,16 @@ while true; do
   printf '\n\033[1;38;2;103;232;216mTASK ›\033[0m '
   read -r task || break
   [ -z "$task" ] && task="Check my inbox and handle any urgent requests."
+  # Greetings are not demo runs: say hello here and prompt again, without
+  # launching the agent (previously "hi" fired both passes and confused
+  # presenters when inbox activity from other runs appeared in AGENT VIEW).
+  lower="$(printf '%s' "$task" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "$lower" in
+    hi|hii|hiii|hello|hey|hola|namaste|goodmorning|goodafternoon|goodevening)
+      printf '\033[2mGreeting only — no tools needed. Type an inbox task, e.g. "check my inbox".\033[0m\n'
+      continue
+      ;;
+  esac
   # Firewall mode is chosen in the SENTINEL VIEW window (03):
   #   auto (default) = both passes, off then on · off/on = that pass only.
   # Output goes to the split logs, not here.

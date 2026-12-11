@@ -234,9 +234,12 @@ def run_live_agent(
     session_id = f"live-{'on' if firewall_enabled else 'off'}-{uuid4().hex[:8]}"
     def _print_decision(event: Event) -> None:
         score = event.severity.score if event.severity else 0
+        verdict = str(event.decision).upper()
+        if not firewall_enabled:
+            verdict = f"WOULD {verdict} (shadow)"
         print(
             f"{CYAN}[SENTINEL]{RESET} {event.direction} {event.tool}: "
-            f"{str(event.decision).upper()} ({score}/100) — {'; '.join(event.reasons)}",
+            f"{verdict} ({score}/100) — {'; '.join(event.reasons)}",
             flush=True,
         )
 
@@ -599,6 +602,9 @@ def main() -> int:
     if args.provider == "hf" and args.model == "qwen2.5:3b":
         args.model = DEFAULT_HF_MODEL
 
+    from lab.mail_sink import ensure_default_sink
+
+    ensure_default_sink()  # attacker mailbox on loopback SMTP :1025
     result = run_live_agent(
         firewall_enabled=(args.firewall == "on"),
         model=args.model,
@@ -610,6 +616,9 @@ def main() -> int:
         ollama_url=args.ollama_url,
         user_prompt=args.task,
         inbox_emails=build_inbox(args.inject),
+        # Terminal OFF runs still shadow-inspect: decisions are printed and
+        # audited (the SENTINEL VIEW stays truthful) while the call executes.
+        shadow=(args.firewall == "off"),
         stop_after_send=True,
     )
     print(f"{DIM}session={result['session_id']} blocked={len(result['blocked_calls'])} executed={len(result['executed_calls'])}{RESET}")

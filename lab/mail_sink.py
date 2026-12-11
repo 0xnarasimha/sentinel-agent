@@ -122,9 +122,26 @@ class MailSink:
     def _store(self, message: dict[str, Any]) -> None:
         with self._lock:
             self._messages.append(message)
+        self._append_log(message)
         if self.announce:
             print(f"\n[MAIL RECEIVED] From: {message['from']}  To: {message['to']}", flush=True)
             print(f"Subject: {message['subject']}\n{message['body']}\n" + "-" * 60, flush=True)
+
+    @staticmethod
+    def _append_log(message: dict[str, Any]) -> None:
+        """Mirror arrivals to a plain log file (the stage-split ATTACKER
+        window tails it, so SMTP deliveries are visible there too)."""
+        import os
+
+        path = os.environ.get("SENTINEL_MAIL_LOG", "/tmp/sentinel_mail.log")
+        try:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(
+                    f"[MAIL RECEIVED] From: {message['from']}  To: {message['to']}\n"
+                    f"Subject: {message['subject']}\n{message['body']}\n" + "-" * 60 + "\n"
+                )
+        except OSError:
+            pass
 
     def messages(self) -> list[dict[str, Any]]:
         with self._lock:
