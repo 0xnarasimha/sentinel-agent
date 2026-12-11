@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, height=810">
+<title>Sentinel-Agent — agent firewall vs prompt injection</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="stage">
+  <header class="top"><span><b>SENTINEL-AGENT</b> &nbsp;·&nbsp; AGENT FIREWALL</span><span>06 / 10</span></header>
+  <main class="content">
+<p class="kicker" data-at="0.1">05 · Architecture — placement &amp; why</p>
+<h2 data-at="0.25" style="font-size:54px">The firewall sits on the <span class="accent">only path</span> to the tools.</h2>
+<div class="row" style="margin-top:36px;align-items:stretch">
+  <div class="zone" data-at="0.6" style="flex:1">
+    <h3>Untrusted content</h3>
+    <p class="mono" style="font-size:15px">web · email · docs<br>tickets · tool output</p>
+    <p style="margin-top:12px;color:var(--accent);font-weight:700">Attacker can write here</p>
+  </div>
+  <div class="arrow" data-at="0.9">→</div>
+  <div class="zone" data-at="0.9" style="flex:1">
+    <h3>LLM agent</h3>
+    <p>Reads content, reasons, <b>proposes</b> a tool call.</p>
+    <p class="mono" style="font-size:15px;margin-top:12px">send_email(…)<br>run_shell(…)</p>
+  </div>
+  <div class="arrow" data-at="1.2">→</div>
+  <div class="firewall" data-at="1.2" style="flex:1.35">
+    <h3>Sentinel firewall</h3>
+    <p>Detectors → score → policy<br><b style="color:#fff">Allow only if safe.</b></p>
+    <p style="margin-top:12px">Nothing executes past this point uninspected.</p>
+  </div>
+  <div class="arrow" data-at="1.5">→</div>
+  <div class="zone" data-at="1.5" style="flex:1">
+    <h3>Tools + audit</h3>
+    <p class="mono" style="font-size:15px">email · shell · files</p>
+    <p style="margin-top:12px">Every decision sealed in a hash-chained log.</p>
+  </div>
+</div>
+<div class="row" style="margin-top:30px">
+  <div style="flex:1" data-at="1.9"><p><span class="num">WHY 1 ·</span> <b>Only choke point</b> — every risky action must pass through a tool call.</p></div>
+  <div style="flex:1" data-at="2.1"><p><span class="num">WHY 2 ·</span> <b>Outside the model</b> — injected text cannot talk it out of a block.</p></div>
+  <div style="flex:1" data-at="2.3"><p><span class="num">WHY 3 ·</span> <b>Before execution</b> — it prevents harm; it doesn't just log it.</p></div>
+</div></main>
+  <footer class="bottom"><span>Before the action, check</span><span>Design Thinking → Prototype</span></footer>
+</div>
+<script src="lib.js"></script>
+</body>
+</html>

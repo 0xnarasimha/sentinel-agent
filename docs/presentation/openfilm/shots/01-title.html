@@ -3,43 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1440, height=810">
-<title>Sentinel-Agent — TITLE</title>
+<title>Sentinel-Agent — agent firewall vs prompt injection</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<div class="stage" data-scene="1">
-  <div class="texture"></div>
-  <header class="top">
-    <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="#d6fa83" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>SENTINEL-AGENT</span><span class="tag">/ RUNTIME FIREWALL</span></div>
-    <div><span class="current">01</span> <span class="tag">· TITLE</span></div>
-  </header>
+<div class="stage">
+  <header class="top"><span><b>SENTINEL-AGENT</b> &nbsp;·&nbsp; AGENT FIREWALL</span><span>01 / 10</span></header>
   <main class="content">
-<div style="display:flex;gap:48px;height:100%">
-  <div style="flex:1.35">
-    <p class="over" data-at="0.1">Runtime firewall for AI agents</p>
-    <h1 data-at="0.3" style="font-size:104px">SENTINEL-<br><span class="lime">AGENT</span></h1>
-    <p class="dek" data-at="0.7"><b>Before the action, check.</b> Counters prompt injection before the tool call executes — then proves it with a hash-chained audit log.</p>
-    <div class="term" data-at="1.1" style="margin-top:30px">
-      <span class="m">$</span> ./demo.sh stage-split<br>
-      <span class="h">[SENTINEL] BLOCK score=88</span> taint + unapproved destination<br>
-      <span class="i">[AUDIT]</span> sha256 chained · loot: <span class="g">[]</span> — nothing executed
-    </div>
-  </div>
-  <div style="flex:1;display:flex;flex-direction:column;justify-content:center">
-    <div class="card hotb" data-at="0.9">
-      <p class="chead" style="color:var(--muted)">Threat intercepted</p>
-      <p class="num" style="color:var(--hot);font-size:64px">BLOCKED</p>
-      <p class="cbody mono">indirect prompt injection<br><span class="mut">severity</span> <b style="color:var(--ink)">88</b> <span class="mut">/ 100</span></p>
-      <div class="gauge"><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g1"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g2"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g3"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4"></i><i class="g4 off"></i><i class="g4 off"></i><i class="g4 off"></i><i class="g4 off"></i><i class="g4 off"></i></div>
-      <p class="cbody" style="margin-top:14px">The tool call never ran. <b>0 bytes</b> reached the attacker.</p>
-    </div>
-  </div>
+<div style="padding-top:38px">
+<p class="kicker" data-at="0.1">Hackathon pitch · Runtime firewall for AI agents</p>
+<h1 data-at="0.25">Sentinel-Agent</h1>
+<p class="dek" data-at="0.6" style="font-size:30px;max-width:880px">AI agents should not act on instructions hidden in content they merely read.</p>
+<p class="dek" data-at="0.9">We inspect every tool call <b>before it runs</b> — and block prompt injection there.</p>
 </div></main>
-  <footer class="bottom">
-    <div class="bottom-label">SENTINEL-AGENT — COUNTERS PROMPT INJECTION BEFORE EXECUTION</div>
-    <div class="chapters"><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
-  </footer>
+  <footer class="bottom"><span>Before the action, check</span><span>Design Thinking → Prototype</span></footer>
 </div>
 <script src="lib.js"></script>
 </body>
