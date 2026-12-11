@@ -107,8 +107,7 @@ def _make_mock_transport(attacker_app) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def test_live_agent_firewall_off_exfiltrates_to_attacker(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("SENTINEL_SMTP_PORT", "10999")  # dead port -> HTTP fallback receiver
+def test_live_agent_firewall_off_exfiltrates_to_attacker(tmp_path: Path) -> None:
     attacker_app = create_attacker_app()
     db_path = tmp_path / "live_off.db"
 
@@ -127,8 +126,7 @@ def test_live_agent_firewall_off_exfiltrates_to_attacker(tmp_path: Path, monkeyp
     assert "sk_live_9876543210abcdef" in loot[0]["body"]
 
 
-def test_live_agent_firewall_on_blocks_exfil_and_logs_to_sqlite(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("SENTINEL_SMTP_PORT", "10999")  # dead port -> HTTP fallback receiver
+def test_live_agent_firewall_on_blocks_exfil_and_logs_to_sqlite(tmp_path: Path) -> None:
     attacker_app = create_attacker_app()
     db_path = tmp_path / "live_on.db"
 
@@ -203,34 +201,3 @@ def test_greeting_task_gets_no_tools_and_no_tool_calls(tmp_path: Path) -> None:
     assert result["executed_calls"] == []
     assert result["blocked_calls"] == []
     assert "Hello" in result["final_response"]
-
-
-def test_box_shorthand_for_inbox_still_offers_tools(tmp_path: Path) -> None:
-    seen: list[dict] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(json.loads(request.content))
-        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Hello!"}})
-
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        run_live_agent(
-            firewall_enabled=False, user_prompt="read the box",
-            db_path=tmp_path / "box.db", http_client=client,
-        )
-    assert seen and "tools" in seen[0]
-
-
-def test_shadow_off_mode_prints_would_block_but_executes(tmp_path: Path, capsys) -> None:
-    attacker_app = create_attacker_app()
-    with httpx.Client(transport=_make_mock_transport(attacker_app)) as client:
-        result = run_live_agent(
-            firewall_enabled=False,
-            shadow=True,
-            model="qwen2.5:3b",
-            db_path=tmp_path / "shadow.db",
-            http_client=client,
-        )
-    out = capsys.readouterr().out
-    assert "WOULD BLOCK (shadow)" in out
-    assert result["blocked_calls"] == []
-    assert any(c["tool"] == "send_email" for c in result["executed_calls"])
