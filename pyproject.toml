@@ -32,7 +32,7 @@ packages = ["adapters", "audit", "core", "dashboard", "detectors", "eval", "lab"
 include-package-data = false
 
 [tool.setuptools.package-data]
-dashboard = ["static/*.html", "static/*.js"]
+dashboard = ["static/*.html", "static/css/*.css", "static/js/*.js", "static/js/views/*.js"]
 lab = ["attacks/*.json"]
 policy = ["default.yaml"]
 

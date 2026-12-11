@@ -282,17 +282,13 @@ def create_app(
     if _STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
+    # One SPA shell for every view; the client router picks Judge/Simulator/Live
+    # from the hash (#/judge) or the legacy path (/judge, /live, /).
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(_STATIC_DIR / "index.html")
-
     @app.get("/live")
-    def live_console() -> FileResponse:
-        return FileResponse(_STATIC_DIR / "live.html")
-
     @app.get("/judge")
-    def judge_demo() -> FileResponse:
-        return FileResponse(_STATIC_DIR / "judge.html")
+    def dashboard_shell() -> FileResponse:
+        return FileResponse(_STATIC_DIR / "index.html")
 
     @app.post("/api/live/start")
     def start_live_run(request: LiveStartRequest) -> dict[str, Any]:

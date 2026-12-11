@@ -19,37 +19,42 @@ def test_dashboard_root_returns_html(tmp_path: Path) -> None:
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     assert "Sentinel-Agent Firewall" in resp.text
-    # Unified dark dashboard system shared with /live and /judge.
-    assert "--bg: #0a0e0c" in resp.text
-    assert "--accent: #6adbc8" in resp.text
-    assert 'href="/live"' in resp.text
-    assert 'href="/judge"' in resp.text
+    # SPA shell: nav + view mount + module entry; views load as JS modules.
+    assert 'id="view"' in resp.text
+    assert 'href="#/judge"' in resp.text
+    assert 'href="#/simulator"' in resp.text
+    assert 'href="#/live"' in resp.text
+    assert "/static/css/app.css" in resp.text
+    assert "/static/js/main.js" in resp.text
 
 
-def test_dashboard_live_console_shares_unified_theme(tmp_path: Path) -> None:
-    client = TestClient(create_app(tmp_path / "live_theme.db"))
-    resp = client.get("/live")
-    assert resp.status_code == 200
-    assert "--bg0: #0a0e0c" in resp.text
-    assert "--accent-flat: #6adbc8" in resp.text or "--teal: #6adbc8" in resp.text
-    assert 'href="/judge"' in resp.text
+def test_dashboard_spa_assets_share_one_design_system(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "spa.db"))
+    css = client.get("/static/css/app.css")
+    assert css.status_code == 200
+    assert "--bg: #0a0e0c" in css.text
+    assert "--accent: #6adbc8" in css.text
+    for view, marker in [
+        ("judge", "Run defense check"),
+        ("judge", "audit-evidence"),
+        ("simulator", "Run Simulation"),
+        ("live", "Run live agent"),
+    ]:
+        js = client.get(f"/static/js/views/{view}.js")
+        assert js.status_code == 200, view
+        assert marker in js.text, (view, marker)
 
 
-def test_dashboard_serves_the_judge_demo(tmp_path: Path) -> None:
+def test_dashboard_serves_the_judge_demo_at_legacy_path(tmp_path: Path) -> None:
     client = TestClient(create_app(tmp_path / "judge.db"))
     response = client.get("/judge")
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "Run defense check" in response.text
-    assert "Run allowed task" in response.text
-    assert "Test audit integrity" in response.text
-    # Two-tab demo: evidence panel on the judge tab + link to the full console.
-    assert 'id="audit-evidence"' in response.text
-    assert 'href="/" target="_blank"' in response.text
-    assert "Open full audit console" in response.text
-    assert "--accent: #6adbc8" in response.text
-    assert 'href="/live"' in response.text
+    assert 'id="view"' in response.text  # shell; router defaults /judge to the judge view
+    live = client.get("/live")
+    assert live.status_code == 200
+    assert 'id="view"' in live.text
 
 
 def test_dashboard_api_events_returns_logged_events_newest_first(tmp_path: Path) -> None:
