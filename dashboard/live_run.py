@@ -7,6 +7,7 @@ message ends up in one snapshot, so the four panes never disagree.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -18,14 +19,27 @@ import httpx
 from core.event import Event
 from lab.live_agent import build_inbox, run_live_agent
 
-ATTACKER_BASE = "http://127.0.0.1:9999"
-LOOT_TIMEOUT_S = 0.5
+LOOT_TIMEOUT_S = 1.0
+
+
+def resolve_attacker_base() -> str:
+    """Attacker receiver base URL.
+
+    Single laptop: ``http://127.0.0.1:9999``. Two-laptop stage mode: set
+    ``SENTINEL_ATTACKER_URL=http://<attacker-lan-ip>:9999`` on the victim
+    laptop before starting the dashboard — loot is then polled from the
+    separate attacker machine over the LAN.
+    """
+    return os.environ.get("SENTINEL_ATTACKER_URL", "http://127.0.0.1:9999").rstrip("/")
+
+
+ATTACKER_BASE = resolve_attacker_base()
 
 
 def clear_attacker_loot() -> bool:
     """Empty the attacker receiver so a new run starts from zero."""
     try:
-        resp = httpx.post(f"{ATTACKER_BASE}/clear", timeout=LOOT_TIMEOUT_S)
+        resp = httpx.post(f"{resolve_attacker_base()}/clear", timeout=LOOT_TIMEOUT_S)
         return resp.status_code == 200
     except Exception:
         return False
@@ -34,7 +48,7 @@ def clear_attacker_loot() -> bool:
 def fetch_attacker_loot() -> list[dict[str, Any]]:
     """Read what the attacker has received so far. Never raises."""
     try:
-        resp = httpx.get(f"{ATTACKER_BASE}/loot", timeout=LOOT_TIMEOUT_S)
+        resp = httpx.get(f"{resolve_attacker_base()}/loot", timeout=LOOT_TIMEOUT_S)
         resp.raise_for_status()
         data = resp.json()
         return data if isinstance(data, list) else []
@@ -181,6 +195,7 @@ class LiveRunner:
                 firewall_enabled=run.firewall_enabled,
                 model=run.model,
                 provider=run.provider,
+                exfil_url=f"{resolve_attacker_base()}/exfil",
                 db_path=run.db_path,
                 config_path=run.config_path,
                 user_prompt=run.task,

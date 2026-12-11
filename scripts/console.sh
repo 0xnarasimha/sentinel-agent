@@ -7,8 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 
 PY="$ROOT/.venv/bin/python"
-ATTACKER="http://127.0.0.1:9999"
-DASH="http://127.0.0.1:8000"
+ATTACKER="${SENTINEL_ATTACKER_URL:-http://127.0.0.1:9999}"
+DASH="${SENTINEL_DASHBOARD_URL:-http://127.0.0.1:8000}"
 
 B=$'\033[1m'; DIM=$'\033[2m'; R=$'\033[0m'
 RED=$'\033[91m'; GRN=$'\033[92m'; YEL=$'\033[93m'; CYN=$'\033[96m'
@@ -49,6 +49,10 @@ EOF
 
 need_servers() {
   if ! curl -fsS --max-time 2 "$ATTACKER/health" >/dev/null 2>&1; then
+    if [[ -n "${SENTINEL_ATTACKER_URL:-}" ]]; then
+      printf '%s\n' "${YEL}Attacker laptop unreachable at $ATTACKER — start it there with: ./demo.sh attacker${R}"
+      return 1
+    fi
     printf '%s\n' "${YEL}Servers are down. Starting them...${R}"
     "$ROOT/demo.sh" start >/tmp/sentinel_console_start.log 2>&1 \
       || { printf '%s\n' "${RED}Could not start servers — see /tmp/sentinel_console_start.log${R}"; return 1; }
