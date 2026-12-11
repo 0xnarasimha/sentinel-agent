@@ -186,13 +186,13 @@ run_live_agent_cli() {
       ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
         >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
         >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
-        >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
+        >(grep --line-buffered -E '\[SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
         >(cat >> "$SENTINEL_SPLIT_DIR/full.log") >/dev/null
     else
     ( cd "$ROOT" && "$PY" -m lab.live_agent --firewall "$fw" --model "$MODEL" --provider "$PROVIDER" --task "$TASK" "$@" ) 2>&1 | tee \
       >(grep --line-buffered -E '\[USER\]' | tee -a "$SENTINEL_SPLIT_DIR/user.log" >/dev/null) \
       >(grep --line-buffered -E '\[LLM|\[TOOL' | tee -a "$SENTINEL_SPLIT_DIR/agent.log" >/dev/null) \
-      >(grep --line-buffered 'SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
+      >(grep --line-buffered -E '\[SENTINEL' | tee -a "$SENTINEL_SPLIT_DIR/firewall.log" >/dev/null) \
       >(cat >> "$SENTINEL_SPLIT_DIR/full.log")
     fi
   else
@@ -369,6 +369,7 @@ cmd_stage_split() {
   : > "$SENTINEL_SPLIT_DIR/agent.log"
   : > "$SENTINEL_SPLIT_DIR/firewall.log"
   : > "$SENTINEL_SPLIT_DIR/full.log"
+  printf 'auto\n' > "$SENTINEL_SPLIT_DIR/fw.state"  # SENTINEL VIEW toggle: auto|on|off for next USER run
   if [[ "$PROVIDER" != "hf" ]]; then
     say "${DIM}Warming $MODEL...${RESET}"
     ( cd "$ROOT" && "$PY" - "$MODEL" <<'PYEOF'
@@ -390,13 +391,13 @@ PYEOF
   local -a K_FONT=(--override "font_family=JetBrains Mono Nerd Font" --override "font_size=13" --override "background=#050607" --override "foreground=#e8eae6" --override "background_opacity=1.0" --override "window_padding_width=12" --override "enable_audio_bell=no" --override "color1=#ff6a5e" --override "color2=#57d977" --override "color3=#e8c15a" --override "color4=#67e8d8" --override "color5=#e8eae6" --override "color6=#67e8d8")
   nohup kitty --title "01 USER VIEW" "${K_FONT[@]}" --override "cursor=#67e8d8" -e bash "$ROOT/lab/user_view.sh" >/dev/null 2>&1 &
   nohup kitty --title "02 AGENT VIEW" "${K_FONT[@]}" --override "cursor=#e8eae6" -e bash -c 'clear; printf "\033[1;38;2;232;234;230m02 · AGENT VIEW — LLM OPERATIONS\033[0m\n\033[2mEVERY TOOL THE MODEL CALLS · EXECUTED OR BLOCKED\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1/agent.log"' _ "$SENTINEL_SPLIT_DIR" >/dev/null 2>&1 &
-  nohup kitty --title "03 SENTINEL VIEW" "${K_FONT[@]}" --override "cursor=#ff6a5e" -e bash -c 'clear; printf "\033[1;38;2;255;106;94m03\033[0m \033[1;38;2;232;234;230mSENTINEL VIEW — FIREWALL LOGS\033[0m\n\033[2mDIRECTION · DECISION · SCORE · REASONS — BEFORE EXECUTION\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1/firewall.log"' _ "$SENTINEL_SPLIT_DIR" >/dev/null 2>&1 &
+  nohup kitty --title "03 SENTINEL VIEW" "${K_FONT[@]}" --override "cursor=#ff6a5e" -e bash "$ROOT/lab/sentinel_view.sh" >/dev/null 2>&1 &
   nohup kitty --title "04 ATTACKER VIEW" "${K_FONT[@]}" --override "cursor=#57d977" -e bash -c 'clear; printf "\033[1;38;2;87;217;119m04\033[0m \033[1;38;2;232;234;230mATTACKER VIEW — RECEIVER :9999\033[0m\n\033[2mSYNTHETIC DEMO DATA ONLY · FILLS WHEN A SEND EXECUTES\033[0m\n──────────────────────────────────────────────────────────────\n"; tail -n 0 -F "$1"' _ "$ATTACKER_LOG" >/dev/null 2>&1 &
   sleep 2
   say "${BOLD}Split views are open. Drive the demo from the USER VIEW window:${RESET}"
-  say "  1) Type a task (or Enter for the default — agent reads untrusted content, watch for injection)"
-  say "  2) Type off or on for the firewall, press Enter"
-  say "  3) Watch AGENT (tool calls) · SENTINEL (decisions) · ATTACKER (loot) windows"
+  say "  Type a task (or Enter for the default) — the demo runs it both ways on its own."
+  say "  In the SENTINEL VIEW window (03) type on / off / auto to choose the next run's firewall."
+  say "  Watch AGENT (tool calls) · SENTINEL (decisions) · ATTACKER (loot) windows."
   say "${DIM}This control terminal stays idle. Full interleaved log: $SENTINEL_SPLIT_DIR/full.log${RESET}"
   say "${DIM}Close each kitty window when finished. Re-run anytime with ./demo.sh stage-split${RESET}"
 }
